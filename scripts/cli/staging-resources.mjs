@@ -70,7 +70,8 @@ export async function refreshStagingResources({ dryRun = true } = {}) {
   assertStagingConnection(targetUrl)
   if (targetUrl === sourceUrl) throw Error('Source and staging database must differ.')
   const prod = postgres(sourceUrl),
-    stage = postgres(targetUrl)
+    // Print Postgres notices (e.g. the kept snapshot table) as one line, not a raw object dump.
+    stage = postgres(targetUrl, { onnotice: (notice) => console.log(`Note: ${notice.message}`) })
   try {
     const rows =
       await prod`SELECT ${prod(publicResourceColumns)} FROM resources WHERE status='active'`

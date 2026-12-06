@@ -10,7 +10,9 @@ describe('task-focused page navigation', () => {
     (path) => {
       setMockPathname(path)
       render(<ClientAppBar />)
-      expect(screen.queryByRole('form', { name: 'Find resources' })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('form', { name: 'Find resources', hidden: true })
+      ).not.toBeInTheDocument()
     }
   )
   it.each(['/resources', '/search', '/category/housing', '/tx/dallas'])(
@@ -18,7 +20,7 @@ describe('task-focused page navigation', () => {
     (path) => {
       setMockPathname(path)
       render(<ClientAppBar />)
-      expect(screen.getByRole('form', { name: 'Find resources' })).toBeInTheDocument()
+      expect(screen.getByRole('form', { name: 'Find resources', hidden: true })).toBeInTheDocument()
     }
   )
 })

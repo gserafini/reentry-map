@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-06
+
+- Phone layout: the yellow brand bar is shorter and slides out of the way while reading (it returns when scrolling up), and the search form no longer stays pinned to the top. On phones it starts as one "Search for help" box that shows the current search and opens the full form when tapped. Before, the fixed header and search took about a third of a phone screen on every page.
+- Listing pages lead with what the service is and how to reach it: category, name, location or coverage, the description, then a large Call button with the number, plus Directions, Website and Email. Hours, eligibility, record restrictions, cost and documents follow under "Before you go". On desktop the contact and location cards stay beside the details. Phones show a one-line back link instead of a four-line breadcrumb trail; long descriptions collapse behind "Read more". Reporting a problem moved below the listing details.
+- Service-area maps now draw the actual Census boundary of the county, city, town or state a service covers (US Census 2024 cartographic boundaries in a new `geo_boundaries` PostGIS table, served by `GET /api/resources/:id/service-area`). Multi-county regions draw all their counties. Any part of a service area that cannot be matched exactly (for example "Southwest Washington") is named on the map as not drawn instead of being guessed; unmatched services keep the labeled approximate circle. Nationwide services no longer offer a map.
+- The mobile bottom bar uses real links, marks the current tab only on its own pages, and its Account tab opens the profile (or sign-in) instead of the removed `/protected` page, which returned 404.
+- Load boundaries with `scripts/geo/import-census-boundaries.mjs --database <name>` after migration 037 (`--help` documents options; production requires `--allow-production`).
+
 ## 2026-11-20
 
 - The WordPress-era `/home` address, still listed by search engines, now redirects permanently to the home page in one hop from every production host and protocol, keeping its query string. Other paths are unchanged.

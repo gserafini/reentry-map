@@ -147,7 +147,7 @@ export default async function ResourcePage({ params }: ResourcePageProps) {
       {/* Analytics Tracking */}
       <ResourceViewTracker resourceId={resource.id} resourceName={resource.name} />
 
-      <Container maxWidth="lg" sx={{ py: 4 }}>
+      <Container maxWidth="lg" sx={{ pt: { xs: 1.5, md: 3 }, pb: 4 }}>
         {/* Smart Breadcrumbs - adapt based on how user got here */}
         <SmartBreadcrumbs resource={resource} referer={referer} />
 

@@ -5,7 +5,7 @@ import { Box, CircularProgress, Alert } from '@mui/material'
 import type { Resource, ResourceCategory } from '@/lib/types/database'
 import { initializeGoogleMaps } from '@/lib/google-maps'
 import { createCategoryMarkerElement } from '@/lib/utils/map-marker-icon'
-import { normalizeAddressType } from '@/lib/utils/resource-location'
+import { getResourceServiceArea, normalizeAddressType } from '@/lib/utils/resource-location'
 
 interface SingleResourceMapProps {
   /**
@@ -26,6 +26,21 @@ interface SingleResourceMapProps {
 
 const DEFAULT_ZOOM = 15
 const APPROXIMATE_LOCATION_ZOOM = 10
+
+/** Response of GET /api/resources/[id]/service-area (Census boundaries). */
+export interface ServiceAreaBoundaryPayload {
+  kind: string
+  label: string
+  areas: { name: string; kind: string; geoid: string }[]
+  unresolved: string[]
+  bbox: [number, number, number, number] | null
+  geojson: object | null
+}
+
+type BoundaryState =
+  | { status: 'not-needed' }
+  | { status: 'loading' }
+  | { status: 'ready'; payload: ServiceAreaBoundaryPayload | null }
 
 type ApproximateServiceArea = {
   type?: string | null
@@ -56,6 +71,24 @@ function getMapZoom(resource: Resource): number {
   }
 
   return DEFAULT_ZOOM
+}
+
+/** Non-physical services with a named, non-national service area get a drawn boundary. */
+function needsServiceAreaBoundary(resource: Resource): boolean {
+  const withFields = resource as ResourceWithApproximateFields
+  const addressType = normalizeAddressType(withFields.addressType ?? withFields.address_type)
+  if (addressType === 'physical') return false
+  const serviceArea = getResourceServiceArea(withFields)
+  return Boolean(serviceArea?.values?.length) && serviceArea?.type?.toLowerCase() !== 'nationwide'
+}
+
+function hasDrawableBoundary(
+  payload: ServiceAreaBoundaryPayload | null | undefined
+): payload is ServiceAreaBoundaryPayload & {
+  bbox: [number, number, number, number]
+  geojson: object
+} {
+  return Boolean(payload?.geojson && payload.bbox && payload.bbox.every(Number.isFinite))
 }
 
 function getApproximateLocationPresentation(resource: Resource): {
@@ -97,10 +130,19 @@ function getApproximateLocationPresentation(resource: Resource): {
   }
 }
 
+function escapeHtml(value: string | null | undefined): string {
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    (character) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!
+  )
+}
+
 /**
  * SingleResourceMap component
- * Displays a single resource location on an interactive Google Map
- * Optimized for resource detail pages
+ * Shows a building with its pin, or a non-physical service's actual service
+ * area (county, city or state outline from Census boundaries). Falls back to an
+ * honestly labeled approximate circle only when the area cannot be resolved.
  */
 export function SingleResourceMap({
   resource,
@@ -108,6 +150,7 @@ export function SingleResourceMap({
   showInfo = false,
 }: SingleResourceMapProps) {
   const hasCoordinates = hasValidCoordinates(resource)
+  const wantsBoundary = needsServiceAreaBoundary(resource)
   const approximateLocation = getApproximateLocationPresentation(resource)
   const mapRef = useRef<HTMLDivElement>(null)
   const mapInstanceRef = useRef<google.maps.Map | null>(null)
@@ -118,15 +161,44 @@ export function SingleResourceMap({
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isMounted, setIsMounted] = useState(false)
+  const [boundary, setBoundary] = useState<BoundaryState>(
+    wantsBoundary ? { status: 'loading' } : { status: 'not-needed' }
+  )
+
+  const boundaryPayload = boundary.status === 'ready' ? boundary.payload : null
+  const drawBoundary = hasDrawableBoundary(boundaryPayload)
+  const boundaryPending = boundary.status === 'loading'
+  const canShowMap = drawBoundary || hasCoordinates
 
   // Wait for client-side hydration to complete
   useEffect(() => {
     setIsMounted(true)
   }, [])
 
+  // Fetch the service area outline for non-physical services.
+  useEffect(() => {
+    if (!wantsBoundary) {
+      setBoundary({ status: 'not-needed' })
+      return
+    }
+    let active = true
+    setBoundary({ status: 'loading' })
+    fetch(`/api/resources/${resource.id}/service-area`)
+      .then(async (response) =>
+        response.ok ? ((await response.json()) as ServiceAreaBoundaryPayload) : null
+      )
+      .catch(() => null)
+      .then((payload) => {
+        if (active) setBoundary({ status: 'ready', payload })
+      })
+    return () => {
+      active = false
+    }
+  }, [resource.id, wantsBoundary])
+
   // Initialize map
   useEffect(() => {
-    if (!isMounted || !hasCoordinates) return // Wait for client-side hydration
+    if (!isMounted || boundaryPending || !canShowMap) return
 
     let isComponentMounted = true
 
@@ -146,11 +218,14 @@ export function SingleResourceMap({
           return
         }
 
-        // Center on resource location
-        const center = {
-          lat: resource.latitude,
-          lng: resource.longitude,
-        }
+        const center = hasCoordinates
+          ? { lat: resource.latitude as number, lng: resource.longitude as number }
+          : drawBoundary
+            ? {
+                lat: (boundaryPayload.bbox[1] + boundaryPayload.bbox[3]) / 2,
+                lng: (boundaryPayload.bbox[0] + boundaryPayload.bbox[2]) / 2,
+              }
+            : { lat: 39.8, lng: -98.6 }
         const zoom = getMapZoom(resource)
 
         // Create map instance with Map ID for Advanced Markers
@@ -159,12 +234,27 @@ export function SingleResourceMap({
           zoom,
           mapId: 'e3b80f3f5c95c2958f1264e8', // Map ID for Advanced Markers
           mapTypeControl: false,
-          streetViewControl: true,
+          streetViewControl: !drawBoundary,
           fullscreenControl: true,
           zoomControl: true,
+          gestureHandling: 'cooperative',
         })
 
         mapInstanceRef.current = map
+
+        if (drawBoundary) {
+          map.data.addGeoJson(boundaryPayload.geojson)
+          map.data.setStyle({
+            fillColor: '#1976d2',
+            fillOpacity: 0.14,
+            strokeColor: '#0d47a1',
+            strokeOpacity: 0.9,
+            strokeWeight: 2,
+            clickable: false,
+          })
+          const [west, south, east, north] = boundaryPayload.bbox
+          map.fitBounds({ west, south, east, north }, 24)
+        }
 
         // Create info window (for showing resource info on click)
         infoWindowRef.current = new google.maps.InfoWindow()
@@ -188,11 +278,13 @@ export function SingleResourceMap({
     return () => {
       isComponentMounted = false
     }
-  }, [resource, isMounted, hasCoordinates])
+    // boundaryPayload is stable once loaded; drawBoundary derives from it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resource, isMounted, hasCoordinates, boundaryPending, canShowMap, drawBoundary])
 
-  // Create marker when map is ready
+  // Create marker (building) or approximate circle (unresolved area) when map is ready
   useEffect(() => {
-    if (!hasCoordinates || !mapInstanceRef.current || isLoading) return
+    if (!hasCoordinates || drawBoundary || !mapInstanceRef.current || isLoading) return
 
     const map = mapInstanceRef.current
 
@@ -213,20 +305,20 @@ export function SingleResourceMap({
     const infoContent = `
       <div style="padding: 12px; min-width: 250px; max-width: 300px;">
         <h3 style="margin: 0 0 8px 0; font-size: 18px; font-weight: 600; color: #1a1a1a;">
-          ${resource.name}
+          ${escapeHtml(resource.name)}
         </h3>
         <p style="margin: 0 0 8px 0; color: #666; font-size: 14px;">
-          <strong>Category:</strong> ${resource.primary_category}
+          <strong>Category:</strong> ${escapeHtml(resource.primary_category)}
         </p>
         ${
           approximateLocation
             ? `<p style="margin: 0 0 8px 0; color: #666; font-size: 14px;">
-          <strong>Map:</strong> ${approximateLocation.label}, not a street address
+          <strong>Map:</strong> ${escapeHtml(approximateLocation.label)}, not a street address
         </p>`
             : ''
         }
         <p style="margin: 0; color: #666; font-size: 14px;">
-          ${resource.address}
+          ${escapeHtml(resource.address)}
         </p>
       </div>
     `
@@ -303,7 +395,7 @@ export function SingleResourceMap({
         anchor: marker,
       })
     }
-  }, [resource, isLoading, showInfo, hasCoordinates, approximateLocation])
+  }, [resource, isLoading, showInfo, hasCoordinates, drawBoundary, approximateLocation])
 
   // Cleanup on unmount
   useEffect(() => {
@@ -317,7 +409,7 @@ export function SingleResourceMap({
     }
   }, [])
 
-  if (!hasCoordinates) {
+  if (!boundaryPending && !canShowMap) {
     return (
       <Box
         sx={{
@@ -333,19 +425,47 @@ export function SingleResourceMap({
         }}
       >
         <Alert severity="info" sx={{ width: '100%' }}>
-          A precise map pin isn&apos;t available for this resource. Use the contact details below to
-          confirm the best location.
+          A precise map pin isn&apos;t available for this resource. Use the contact details to
+          confirm where to go.
         </Alert>
       </Box>
     )
   }
+
+  const unresolved = drawBoundary ? boundaryPayload.unresolved.filter(Boolean) : []
 
   return (
     <Box sx={{ position: 'relative', height, width: '100%', borderRadius: 2, overflow: 'hidden' }}>
       {/* Map div - ALWAYS rendered so ref is available */}
       <Box ref={mapRef} sx={{ height: '100%', width: '100%' }} />
 
-      {!isLoading && !error && approximateLocation && (
+      {!isLoading && !error && drawBoundary && (
+        <Alert
+          severity="info"
+          icon={false}
+          sx={{
+            position: 'absolute',
+            top: 8,
+            left: 8,
+            right: 56,
+            zIndex: 1,
+            py: 0,
+            px: 1.25,
+            bgcolor: 'rgba(255,255,255,0.94)',
+            color: 'text.primary',
+            fontSize: '0.875rem',
+          }}
+        >
+          <span>Shaded area: {boundaryPayload.label}</span>
+          {unresolved.length > 0 && (
+            <span style={{ display: 'block' }}>
+              Also serves {unresolved.join(', ')} (not drawn)
+            </span>
+          )}
+        </Alert>
+      )}
+
+      {!isLoading && !error && !drawBoundary && approximateLocation && (
         <Alert
           severity="info"
           sx={{
@@ -362,7 +482,7 @@ export function SingleResourceMap({
       )}
 
       {/* Loading overlay - shown on top */}
-      {isLoading && !error && (
+      {(isLoading || boundaryPending) && !error && (
         <Box
           sx={{
             position: 'absolute',

@@ -65,13 +65,54 @@ describe('SingleResourceMap', () => {
     status_reason: null,
   } as unknown as Resource
 
+  const countyGeojson = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: { name: 'Pulaski County, KY' },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [-84.9, 36.9],
+              [-84.2, 36.9],
+              [-84.2, 37.3],
+              [-84.9, 36.9],
+            ],
+          ],
+        },
+      },
+    ],
+  }
+
+  function mockServiceArea(payload: unknown, ok = true) {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok,
+      status: ok ? 200 : 404,
+      json: async () => payload,
+    }) as unknown as typeof fetch
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
+    mockServiceArea({
+      kind: 'none',
+      label: '',
+      areas: [],
+      unresolved: [],
+      bbox: null,
+      geojson: null,
+    })
 
     global.google = {
       maps: {
         Map: vi.fn(function MapMock(_el, options) {
-          return { options }
+          return {
+            options,
+            data: { addGeoJson: vi.fn(), setStyle: vi.fn() },
+            fitBounds: vi.fn(),
+          }
         }),
         InfoWindow: vi.fn(function InfoWindowMock() {
           return {
@@ -108,6 +149,14 @@ describe('SingleResourceMap', () => {
   })
 
   it('uses an approximate city-level map treatment for non-physical resources with approximate coordinates', async () => {
+    mockServiceArea({
+      kind: 'city',
+      label: '',
+      areas: [],
+      unresolved: ['Lubbock'],
+      bbox: null,
+      geojson: null,
+    })
     render(
       <SingleResourceMap
         resource={
@@ -139,5 +188,90 @@ describe('SingleResourceMap', () => {
     expect(global.google.maps.marker.AdvancedMarkerElement).not.toHaveBeenCalled()
     expect(global.google.maps.Circle).toHaveBeenCalled()
     expect(screen.getByText(/approximate city-level location/i)).toBeInTheDocument()
+  })
+  it('draws the whole county from its boundary instead of a circle around a guessed point', async () => {
+    mockServiceArea({
+      kind: 'county',
+      label: 'Pulaski County, KY',
+      areas: [{ name: 'Pulaski County, KY', kind: 'county', geoid: '21199' }],
+      unresolved: [],
+      bbox: [-84.9, 36.9, -84.2, 37.3],
+      geojson: countyGeojson,
+    })
+    render(
+      <SingleResourceMap
+        resource={
+          {
+            ...baseResource,
+            city: 'Somerset',
+            state: 'KY',
+            address_type: 'regional',
+            service_area: { type: 'county', values: ['Pulaski County, KY'] },
+          } as unknown as Resource
+        }
+      />
+    )
+
+    await waitFor(() => expect(global.google.maps.Map).toHaveBeenCalled())
+    const map = vi.mocked(global.google.maps.Map).mock.results.at(-1)!.value as {
+      data: { addGeoJson: ReturnType<typeof vi.fn> }
+      fitBounds: ReturnType<typeof vi.fn>
+    }
+    await waitFor(() => expect(map.data.addGeoJson).toHaveBeenCalledWith(countyGeojson))
+    expect(global.fetch).toHaveBeenCalledWith('/api/resources/resource-1/service-area')
+    expect(map.fitBounds).toHaveBeenCalledWith(
+      { west: -84.9, south: 36.9, east: -84.2, north: 37.3 },
+      expect.anything()
+    )
+    expect(global.google.maps.Circle).not.toHaveBeenCalled()
+    expect(global.google.maps.marker.AdvancedMarkerElement).not.toHaveBeenCalled()
+    expect(await screen.findByText(/Shaded area: Pulaski County, KY/)).toBeInTheDocument()
+    expect(screen.queryByText(/precise map pin/i)).not.toBeInTheDocument()
+  })
+
+  it('names any part of the service area it cannot draw', async () => {
+    mockServiceArea({
+      kind: 'region',
+      label: 'Oregon',
+      areas: [{ name: 'Oregon', kind: 'state', geoid: '41' }],
+      unresolved: ['Southwest Washington'],
+      bbox: [-124.6, 41.9, -116.4, 46.3],
+      geojson: countyGeojson,
+    })
+    render(
+      <SingleResourceMap
+        resource={
+          {
+            ...baseResource,
+            city: 'Portland',
+            state: 'OR',
+            address_type: 'hotline',
+            service_area: { type: 'region', values: ['Oregon', 'Southwest Washington'] },
+          } as unknown as Resource
+        }
+      />
+    )
+
+    expect(await screen.findByText(/Shaded area: Oregon/)).toBeInTheDocument()
+    expect(screen.getByText(/Also serves Southwest Washington/)).toBeInTheDocument()
+  })
+
+  it('does not request boundaries for a physical location', async () => {
+    render(
+      <SingleResourceMap
+        resource={
+          {
+            ...baseResource,
+            address: '108 College Street',
+            latitude: 37.09,
+            longitude: -84.6,
+            address_type: 'physical',
+            service_area: { type: 'county', values: ['Pulaski County, KY'] },
+          } as unknown as Resource
+        }
+      />
+    )
+    await waitFor(() => expect(global.google.maps.marker.AdvancedMarkerElement).toHaveBeenCalled())
+    expect(global.fetch).not.toHaveBeenCalled()
   })
 })

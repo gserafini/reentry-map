@@ -14,7 +14,6 @@ import {
   List,
   ListItem,
   ListItemText,
-  Paper,
   Link as MuiLink,
   Tooltip,
 } from '@mui/material'
@@ -27,6 +26,7 @@ import {
   CheckCircle as CheckCircleIcon,
   LocationOn as LocationOnIcon,
   Edit as EditIcon,
+  Map as MapIcon,
 } from '@mui/icons-material'
 import type { Resource, ResourceCategory } from '@/lib/types/database'
 import { SingleResourceMap } from '@/components/map'
@@ -53,7 +53,7 @@ import { analytics } from '@/lib/analytics/queue'
 import { buildResourceSchema } from '@/lib/seo/resource-schema'
 import { serializeJsonLd } from '@/lib/utils/structured-data'
 import {
-  getApproximateLocationPresentation,
+  getResourceServiceArea,
   getServiceAreaHeading,
   getServiceAreaSummary,
   shouldShowDirectionsForResource,
@@ -83,6 +83,14 @@ function formatReviewDate(value?: string | null, timezone = 'UTC'): string | nul
   }
 }
 
+function getWebsiteLabel(website: string): string {
+  try {
+    return new URL(website).hostname.replace(/^www\./, '')
+  } catch {
+    return website
+  }
+}
+
 type ResourceWithLocationMetadata = Resource & {
   addressType?: string | null
   address_type?: string | null
@@ -90,8 +98,12 @@ type ResourceWithLocationMetadata = Resource & {
   service_area?: unknown
 }
 
+const cardSx = { borderRadius: 2 } as const
+const sectionTitleSx = { fontSize: '1.125rem', fontWeight: 600, mb: 1.5 } as const
+
 export function ResourceDetail({ resource }: ResourceDetailProps) {
   const [showMap, setShowMap] = useState(false)
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false)
   const [showReviewForm, setShowReviewForm] = useState(false)
   const [showReportModal, setShowReportModal] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
@@ -99,8 +111,14 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
   const resourceWithLocationMetadata = resource as ResourceWithLocationMetadata
   const serviceAreaHeading = getServiceAreaHeading(resourceWithLocationMetadata)
   const serviceAreaSummary = getServiceAreaSummary(resourceWithLocationMetadata)
-  const approximateLocation = getApproximateLocationPresentation(resourceWithLocationMetadata)
+  const serviceArea = getResourceServiceArea(resourceWithLocationMetadata)
   const showDirections = shouldShowDirectionsForResource(resourceWithLocationMetadata)
+  const hasCoordinates = Number.isFinite(resource.latitude) && Number.isFinite(resource.longitude)
+  const isNationwide = serviceArea?.type?.toLowerCase() === 'nationwide'
+  // A map only helps when it can show a place: the building, or a drawn service area.
+  const canShowMap = showDirections
+    ? hasCoordinates
+    : !isNationwide && (Boolean(serviceArea?.values?.length) || hasCoordinates)
   const reviewedDate =
     formatReviewDate(resource.last_verified_at, resource.timezone || 'UTC') ||
     formatReviewDate(resource.verified_date)
@@ -131,6 +149,18 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
         )
         .map((document) => document.trim())
     : []
+  const cityLine = [[resource.city, resource.state].filter(Boolean).join(', '), resource.zip || '']
+    .filter(Boolean)
+    .join(' ')
+  const locationLine = showDirections
+    ? [resource.address, cityLine].filter(Boolean).join(', ')
+    : [serviceAreaHeading, serviceAreaSummary || cityLine].filter(Boolean).join(' · ')
+  const isLongDescription = (resource.description?.length ?? 0) > 260
+  const clampDescription = isLongDescription && !descriptionExpanded
+  const hasServices = Boolean(resource.services_offered && resource.services_offered.length > 0)
+  // Grid rows for the main column; the contact/location aside follows the header on phones.
+  const mainAreas = ['head', 'details', ...(hasServices ? ['services'] : []), 'meta']
+  const hasSecondaryActions = showDirections || Boolean(resource.website) || Boolean(resource.email)
 
   // Check admin status
   useEffect(() => {
@@ -163,11 +193,6 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
     })
   }
 
-  const handleGetDirections = () => {
-    handleDirectionsClick()
-    window.open(getDirectionsUrl(), '_blank')
-  }
-
   const handleCallClick = () => {
     recordSearchContact('call')
     // Track analytics
@@ -189,396 +214,456 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
     // The ReviewsList component will automatically refresh
   }
 
+  const categoryChip = (category: ResourceCategory, primary: boolean) => {
+    const CategoryIcon = getCategoryIcon(category)
+    const textColor = getCategoryTextColor(category)
+    return (
+      <Link
+        key={category}
+        href={
+          resource.city && resource.state
+            ? generateCategoryInCityUrl(resource.city, resource.state, category)
+            : `/category/${category}`
+        }
+        style={{ textDecoration: 'none' }}
+      >
+        <Chip
+          icon={<CategoryIcon />}
+          label={getCategoryLabel(category)}
+          clickable
+          size="small"
+          sx={{
+            bgcolor: getCategoryColor(category),
+            color: textColor,
+            fontWeight: primary ? 600 : 500,
+            px: 0.25,
+            '& .MuiChip-icon': { color: textColor, fontSize: '1rem' },
+            '&:hover': { bgcolor: getCategoryColor(category), opacity: 0.9 },
+          }}
+        />
+      </Link>
+    )
+  }
+
+  const otherCategories = (resource.categories || []).filter(
+    (category) => category !== resource.primary_category
+  )
+
   return (
     <Box component="article">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildResourceSchema(resource)) }}
       />
-      {/* Header Section */}
-      <Box component="header" sx={{ mb: 4 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-          <Typography
-            variant="h3"
-            component="h1"
-            sx={{
-              flexGrow: 1,
-              fontSize: { xs: '1.75rem', md: '2.5rem' },
-              overflowWrap: 'anywhere',
-            }}
-          >
-            {resource.name}
-          </Typography>
+
+      <Box
+        sx={{
+          display: 'grid',
+          gap: { xs: 2, md: 3 },
+          alignItems: 'start',
+          gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 360px' },
+          gridTemplateAreas: {
+            xs: mainAreas
+              .flatMap((area) => (area === 'head' ? ['head', 'aside'] : [area]))
+              .map((area) => `"${area}"`)
+              .join(' '),
+            md: mainAreas.map((area) => `"${area} aside"`).join(' '),
+          },
+          gridTemplateRows: {
+            md: mainAreas
+              .map((_, index) => (index === mainAreas.length - 1 ? '1fr' : 'auto'))
+              .join(' '),
+          },
+        }}
+      >
+        {/* 1. What this is */}
+        <Box component="header" sx={{ gridArea: 'head' }}>
           <Box
             sx={{
               display: 'flex',
               alignItems: 'center',
               gap: 1,
               flexWrap: 'wrap',
-              maxWidth: '100%',
+              mb: 1,
             }}
           >
+            {resource.primary_category &&
+              categoryChip(resource.primary_category as ResourceCategory, true)}
             {resource.reentry_focused === true && (
-              <Chip label="Built for people with records" color="success" variant="outlined" />
-            )}
-            {resource.ai_last_verified && <AIVerifiedBadge checkedAt={resource.ai_last_verified} />}
-            <FavoriteButton resourceId={resource.id} resource={resource} size="large" />
-            {isAdmin && (
-              <Tooltip title="Edit this resource (admin only)">
-                <Button
-                  component={Link}
-                  href={`/admin/resources/${resource.id}/edit`}
-                  variant="contained"
-                  size="small"
-                  startIcon={<EditIcon />}
-                  color="primary"
-                >
-                  Edit
-                </Button>
-              </Tooltip>
-            )}
-            <Tooltip title="Report a problem with this resource">
-              <Button
+              <Chip
+                label="Built for people with records"
+                color="success"
                 variant="outlined"
                 size="small"
-                startIcon={<FlagIcon />}
-                onClick={() => setShowReportModal(true)}
-              >
-                Report
-              </Button>
-            </Tooltip>
+              />
+            )}
+            {resource.ai_last_verified && <AIVerifiedBadge checkedAt={resource.ai_last_verified} />}
           </Box>
+          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+            <Typography
+              variant="h3"
+              component="h1"
+              sx={{
+                flexGrow: 1,
+                fontSize: { xs: '1.5rem', md: '2.25rem' },
+                fontWeight: { xs: 600, md: 500 },
+                lineHeight: 1.2,
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {resource.name}
+            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: { xs: -0.5, md: 0 } }}>
+              {isAdmin && (
+                <Tooltip title="Edit this resource (admin only)">
+                  <Button
+                    component={Link}
+                    href={`/admin/resources/${resource.id}/edit`}
+                    variant="contained"
+                    size="small"
+                    startIcon={<EditIcon />}
+                    color="primary"
+                  >
+                    Edit
+                  </Button>
+                </Tooltip>
+              )}
+              <FavoriteButton resourceId={resource.id} resource={resource} size="large" />
+            </Box>
+          </Box>
+          {locationLine && (
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 0.5,
+                mt: 1,
+                color: 'text.secondary',
+              }}
+            >
+              <LocationOnIcon fontSize="small" sx={{ mt: '2px' }} aria-hidden="true" />
+              <Typography variant="body2" component="p" sx={{ fontSize: '0.95rem' }}>
+                {locationLine}
+              </Typography>
+            </Box>
+          )}
+          {resource.description && (
+            <>
+              <Typography
+                id="resource-description"
+                variant="body1"
+                sx={{
+                  mt: 1.5,
+                  lineHeight: 1.6,
+                  color: 'text.primary',
+                  maxWidth: '70ch',
+                  // Phones: keep long descriptions from pushing the contact actions off screen.
+                  ...(clampDescription && {
+                    display: { xs: '-webkit-box', md: 'block' },
+                    WebkitLineClamp: { xs: 4, md: 'unset' },
+                    WebkitBoxOrient: 'vertical',
+                    overflow: { xs: 'hidden', md: 'visible' },
+                  }),
+                }}
+              >
+                {resource.description}
+              </Typography>
+              {isLongDescription && (
+                <Button
+                  size="small"
+                  onClick={() => setDescriptionExpanded(!descriptionExpanded)}
+                  aria-expanded={descriptionExpanded}
+                  aria-controls="resource-description"
+                  sx={{ display: { xs: 'inline-flex', md: 'none' }, ml: -1, mt: 0.5 }}
+                >
+                  {descriptionExpanded ? 'Show less' : 'Read more'}
+                </Button>
+              )}
+            </>
+          )}
         </Box>
 
-        {/* Report Problem Modal */}
-        <ReportProblemModal
-          open={showReportModal}
-          onClose={() => setShowReportModal(false)}
-          resourceId={resource.id}
-          resourceName={resource.name}
-        />
-
-        {/* Contact and next step - Full width at top */}
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Typography variant="h6" gutterBottom>
-              Contact and next step
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              {resource.appointment_required === true
-                ? 'Appointment required. Contact this organization to arrange a visit.'
-                : 'Ask about appointments, eligibility, and availability before visiting.'}
-            </Typography>
-            <Stack spacing={2}>
-              {/* Phone */}
-              {resource.phone && (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <PhoneIcon color="action" aria-label="Phone number" />
-                  <MuiLink
-                    onClick={handleCallClick}
-                    href={`tel:${resource.phone}`}
-                    underline="hover"
-                    color="inherit"
-                    title={`Call ${resource.phone}`}
-                    sx={{
-                      flex: 1,
-                      minWidth: 0,
-                      '&:hover': {
-                        color: 'primary.main',
-                      },
-                    }}
-                  >
-                    <Typography variant="body1">{resource.phone}</Typography>
-                  </MuiLink>
+        {/* 2. How to reach it, and where */}
+        <Stack
+          component="aside"
+          aria-label="Contact and location"
+          spacing={2}
+          sx={{ gridArea: 'aside', position: { md: 'sticky' }, top: { md: 88 } }}
+        >
+          <Card variant="outlined" sx={cardSx}>
+            <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+              <Typography variant="h6" component="h2" sx={{ ...sectionTitleSx, mb: 1 }}>
+                Contact and next step
+              </Typography>
+              <Stack spacing={1}>
+                {resource.phone && (
                   <Button
                     component="a"
                     href={`tel:${resource.phone}`}
                     variant="contained"
-                    size="medium"
+                    size="large"
+                    fullWidth
                     startIcon={<PhoneIcon />}
                     title={`Call ${resource.phone}`}
                     onClick={handleCallClick}
-                    sx={{ flexShrink: 0, minHeight: 44 }}
-                    aria-label={'Call ' + resource.name}
+                    aria-label={`Call ${resource.name} at ${resource.phone}`}
+                    sx={{ minHeight: 48, fontSize: '1rem', textTransform: 'none' }}
                   >
-                    Call
+                    Call&nbsp;<span>{resource.phone}</span>
                   </Button>
-                </Box>
-              )}
+                )}
+                {hasSecondaryActions && (
+                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                    {showDirections && (
+                      <Button
+                        component="a"
+                        href={getDirectionsUrl()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        variant={resource.phone ? 'outlined' : 'contained'}
+                        startIcon={<DirectionsIcon />}
+                        onClick={handleDirectionsClick}
+                        sx={{ flex: '1 1 0', minWidth: 120, minHeight: 44 }}
+                      >
+                        Directions
+                      </Button>
+                    )}
+                    {resource.website && (
+                      <Button
+                        component="a"
+                        href={resource.website}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        variant={resource.phone || showDirections ? 'outlined' : 'contained'}
+                        startIcon={<WebsiteIcon />}
+                        title={`Visit ${resource.website}`}
+                        onClick={handleWebsiteClick}
+                        sx={{ flex: '1 1 0', minWidth: 120, minHeight: 44 }}
+                      >
+                        Website
+                      </Button>
+                    )}
+                    {resource.email && (
+                      <Button
+                        component="a"
+                        href={`mailto:${resource.email}`}
+                        variant="outlined"
+                        startIcon={<EmailIcon />}
+                        title={`Email ${resource.email}`}
+                        sx={{ flex: '1 1 0', minWidth: 120, minHeight: 44 }}
+                      >
+                        Email
+                      </Button>
+                    )}
+                  </Box>
+                )}
+                <Typography variant="body2" color="text.secondary" sx={{ pt: 0.5 }}>
+                  {resource.appointment_required === true
+                    ? 'Appointment required. Contact this organization to arrange a visit.'
+                    : 'Ask about appointments, eligibility, and availability before visiting.'}
+                </Typography>
+                {(resource.website || resource.email) && (
+                  <Stack spacing={0.5}>
+                    {resource.website && (
+                      <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0 }}>
+                        <MuiLink
+                          href={resource.website}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={handleWebsiteClick}
+                          color="inherit"
+                          underline="hover"
+                          sx={{ overflowWrap: 'anywhere' }}
+                        >
+                          {getWebsiteLabel(resource.website)}
+                        </MuiLink>
+                      </Typography>
+                    )}
+                    {resource.email && (
+                      <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0 }}>
+                        <MuiLink
+                          href={`mailto:${resource.email}`}
+                          color="inherit"
+                          underline="hover"
+                          sx={{ overflowWrap: 'anywhere' }}
+                        >
+                          {resource.email}
+                        </MuiLink>
+                      </Typography>
+                    )}
+                  </Stack>
+                )}
+              </Stack>
+            </CardContent>
+          </Card>
 
-              {/* Email */}
-              {resource.email && (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <EmailIcon color="action" aria-label="Email address" />
+          <Card variant="outlined" sx={cardSx} component="section" aria-label="Location map">
+            <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+              <Typography variant="h6" component="h2" sx={{ ...sectionTitleSx, mb: 1 }}>
+                {showDirections ? 'Location' : serviceAreaHeading || 'Service area'}
+              </Typography>
+              <Box component="address" sx={{ fontStyle: 'normal', mb: canShowMap ? 1.5 : 0 }}>
+                {showDirections ? (
                   <MuiLink
-                    href={`mailto:${resource.email}`}
-                    underline="hover"
-                    color="inherit"
-                    title={`Email ${resource.email}`}
-                    sx={{
-                      flex: 1,
-                      minWidth: 0,
-                      '&:hover': {
-                        color: 'primary.main',
-                      },
-                    }}
-                  >
-                    <Typography variant="body1" sx={{ overflowWrap: 'anywhere' }}>
-                      {resource.email}
-                    </Typography>
-                  </MuiLink>
-                  <Button
-                    component="a"
-                    href={`mailto:${resource.email}`}
-                    variant="outlined"
-                    size="small"
-                    startIcon={<EmailIcon />}
-                    title={`Email ${resource.email}`}
-                    sx={{ flexShrink: 0 }}
-                  >
-                    Email
-                  </Button>
-                </Box>
-              )}
-
-              {/* Website */}
-              {resource.website && (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <WebsiteIcon color="action" aria-label="Website" />
-                  <MuiLink
-                    onClick={handleWebsiteClick}
-                    href={resource.website}
+                    onClick={handleDirectionsClick}
+                    href={getDirectionsUrl()}
                     target="_blank"
                     rel="noopener noreferrer"
                     underline="hover"
-                    color="inherit"
-                    title={`Visit ${resource.website}`}
-                    sx={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      '&:hover': {
-                        color: 'primary.main',
-                      },
-                    }}
+                    color="text.primary"
+                    title="Open directions in Google Maps"
                   >
-                    <Typography
-                      variant="body1"
-                      sx={{
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {resource.website}
-                    </Typography>
-                  </MuiLink>
-                  <Button
-                    component="a"
-                    href={resource.website}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    variant="outlined"
-                    size="small"
-                    startIcon={<WebsiteIcon />}
-                    title={`Visit ${resource.website}`}
-                    onClick={handleWebsiteClick}
-                    sx={{ flexShrink: 0 }}
-                  >
-                    Visit
-                  </Button>
-                </Box>
-              )}
-            </Stack>
-          </CardContent>
-        </Card>
-
-        {/* Address / coverage with optional directions */}
-        <Box
-          component="address"
-          sx={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: 2,
-            mb: 2,
-            flexWrap: 'wrap',
-            fontStyle: 'normal',
-          }}
-        >
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 1,
-              flexGrow: 1,
-              minWidth: '200px',
-            }}
-          >
-            <LocationOnIcon color="action" sx={{ mt: 0.5 }} aria-label="Address" />
-            {showDirections ? (
-              <Tooltip title="Click to open directions in Google Maps" arrow placement="top">
-                <MuiLink
-                  onClick={handleDirectionsClick}
-                  href={getDirectionsUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  underline="hover"
-                  color="text.secondary"
-                  sx={{
-                    cursor: 'pointer',
-                    '&:hover': {
-                      color: 'primary.main',
-                    },
-                  }}
-                >
-                  <Box>
-                    <Typography variant="body1" component="div">
+                    <Typography variant="body1" component="span" sx={{ display: 'block' }}>
                       {resource.address}
                     </Typography>
-                    <Typography variant="body1" component="div">
-                      {resource.city && <span>{resource.city}</span>}
-                      {resource.city && resource.state && ', '}
-                      {resource.state && <span>{resource.state}</span>}
-                      {resource.zip && (
-                        <>
-                          {' '}
-                          <span>{resource.zip}</span>
-                        </>
-                      )}
+                    <Typography variant="body1" component="span" sx={{ display: 'block' }}>
+                      {cityLine}
                     </Typography>
-                  </Box>
-                </MuiLink>
-              </Tooltip>
-            ) : (
-              <Box>
-                {serviceAreaHeading && (
-                  <Typography variant="subtitle2" component="div" sx={{ fontWeight: 700 }}>
-                    {serviceAreaHeading}
-                  </Typography>
-                )}
-                {serviceAreaSummary && (
-                  <Typography variant="body1" component="div">
-                    {serviceAreaSummary}
-                  </Typography>
-                )}
-                {approximateLocation && (
-                  <Typography variant="body2" color="text.secondary" component="div">
-                    {approximateLocation.label}, not a street address
-                  </Typography>
-                )}
-                {!serviceAreaSummary && (
-                  <Typography variant="body1" component="div">
-                    {resource.city && <span>{resource.city}</span>}
-                    {resource.city && resource.state && ', '}
-                    {resource.state && <span>{resource.state}</span>}
-                  </Typography>
+                  </MuiLink>
+                ) : (
+                  <>
+                    {serviceAreaSummary ? (
+                      <Typography variant="body1" component="div">
+                        {serviceAreaSummary}
+                      </Typography>
+                    ) : (
+                      <Typography variant="body1" component="div">
+                        {[resource.city, resource.state].filter(Boolean).join(', ')}
+                      </Typography>
+                    )}
+                    {!isNationwide && resource.address_type !== 'confidential' && (
+                      <Typography variant="body2" color="text.secondary" component="div">
+                        No walk-in address listed. Contact them to get started.
+                      </Typography>
+                    )}
+                  </>
                 )}
               </Box>
-            )}
-          </Box>
-          {showDirections && (
-            <Button
-              variant="contained"
-              size="small"
-              startIcon={<DirectionsIcon />}
-              onClick={handleGetDirections}
-              sx={{ flexShrink: 0 }}
-            >
-              Get Directions
-            </Button>
-          )}
-        </Box>
-      </Box>
-
-      {/* About, Services & Details - 3 column layout on desktop, stacked on mobile */}
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', md: '1fr 1fr', lg: '1fr 1fr 1fr' },
-          gap: 3,
-          mb: 3,
-        }}
-      >
-        {/* About */}
-        {resource.description && (
-          <Card>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>
-                About
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
-                {resource.description}
-              </Typography>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Services Offered */}
-        {resource.services_offered && resource.services_offered.length > 0 && (
-          <Card>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>
-                Services Offered
-              </Typography>
-              <List dense>
-                {resource.services_offered.map((service, index) => (
-                  <ListItem key={index}>
-                    <CheckCircleIcon color="success" sx={{ mr: 1, fontSize: 20 }} />
-                    <ListItemText primary={service} />
-                  </ListItem>
-                ))}
-              </List>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Hours & Details */}
-        <Card>
-          <CardContent>
-            <Typography variant="h6" gutterBottom>
-              Details
-            </Typography>
-            <Stack spacing={2}>
-              {/* Hours */}
-              {resource.hours && (
-                <Box>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                    <ScheduleIcon color="action" fontSize="small" />
-                    <Typography variant="subtitle2">Hours of Operation</Typography>
-                  </Box>
-                  {typeof resource.hours === 'string' ? (
-                    <Typography variant="body2" color="text.secondary">
-                      {resource.hours}
-                    </Typography>
-                  ) : (
-                    <Box component="ul" sx={{ m: 0, pl: 2 }}>
-                      {orderedHours.map(([day, hours]) => (
-                        <Typography
-                          key={day}
-                          component="li"
-                          variant="body2"
-                          color="text.secondary"
-                          sx={{ mb: 0.5 }}
-                        >
-                          <strong style={{ textTransform: 'capitalize' }}>{day}:</strong> {hours}
-                        </Typography>
-                      ))}
+              {canShowMap && (
+                <>
+                  <Button
+                    variant="outlined"
+                    fullWidth
+                    startIcon={<MapIcon />}
+                    onClick={() => setShowMap(!showMap)}
+                    aria-expanded={showMap}
+                    aria-controls="resource-location-map"
+                    sx={{ minHeight: 44 }}
+                  >
+                    {showMap
+                      ? 'Hide map'
+                      : showDirections
+                        ? 'Show location map'
+                        : 'Show service area map'}
+                  </Button>
+                  {showMap && (
+                    <Box
+                      id="resource-location-map"
+                      sx={{
+                        mt: 1.5,
+                        overflow: 'hidden',
+                        borderRadius: 2,
+                        border: 1,
+                        borderColor: 'divider',
+                      }}
+                    >
+                      <SingleResourceMap
+                        resource={resource}
+                        height="min(320px, 55vh)"
+                        showInfo={false}
+                      />
                     </Box>
                   )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </Stack>
+
+        {/* 3. What to know before going */}
+        <Card
+          variant="outlined"
+          sx={{ ...cardSx, gridArea: 'details' }}
+          component="section"
+          aria-labelledby="resource-before-you-go"
+        >
+          <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+            <Typography id="resource-before-you-go" variant="h6" component="h2" sx={sectionTitleSx}>
+              Before you go
+            </Typography>
+            <Box
+              sx={{
+                display: 'grid',
+                gap: 2,
+                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+              }}
+            >
+              <Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                  <ScheduleIcon color="action" fontSize="small" />
+                  <Typography variant="subtitle2">Hours</Typography>
+                </Box>
+                {!resource.hours ? (
+                  <Typography variant="body2" color="text.secondary">
+                    Hours have not been confirmed. Contact before visiting.
+                  </Typography>
+                ) : typeof resource.hours === 'string' ? (
+                  <Typography variant="body2" color="text.secondary">
+                    {resource.hours}
+                  </Typography>
+                ) : (
+                  <Box component="ul" sx={{ m: 0, pl: 2 }}>
+                    {orderedHours.map(([day, hours]) => (
+                      <Typography
+                        key={day}
+                        component="li"
+                        variant="body2"
+                        color="text.secondary"
+                        sx={{ mb: 0.25 }}
+                      >
+                        <strong style={{ textTransform: 'capitalize' }}>{day}:</strong> {hours}
+                      </Typography>
+                    ))}
+                  </Box>
+                )}
+              </Box>
+
+              {/* Missing intake details are unknown, not permission to walk in. */}
+              <Box>
+                <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                  Who can use this service
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {resource.eligibility_requirements ||
+                    'Eligibility details have not been provided. Contact the organization to check.'}
+                </Typography>
+              </Box>
+
+              {/* Only source-backed restrictions; silence is not a promise either way (B085). */}
+              {recordRestrictions && (
+                <Box>
+                  <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                    Record-related restrictions
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {recordRestrictions}
+                  </Typography>
                 </Box>
               )}
 
               <Box>
-                <Typography variant="subtitle2">Cost and fees</Typography>
+                <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                  Cost and fees
+                </Typography>
                 <Typography variant="body2" color="text.secondary">
                   {fees || 'Call to ask about costs and fees.'}
                 </Typography>
               </Box>
 
               <Box>
-                <Typography variant="subtitle2">Documents to bring</Typography>
+                <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                  Documents to bring
+                </Typography>
                 {requiredDocuments.length > 0 ? (
                   <Box component="ul" sx={{ m: 0, pl: 2 }}>
                     {requiredDocuments.map((document, index) => (
@@ -599,189 +684,116 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
                   </Typography>
                 )}
               </Box>
-
-              {/* Missing intake details are unknown, not permission to walk in. */}
-              <Box>
-                <Typography variant="subtitle2">Who can use this service</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {resource.eligibility_requirements ||
-                    'Eligibility details have not been provided. Contact the organization to check.'}
-                </Typography>
-              </Box>
-              {/* Only source-backed restrictions; silence is not a promise either way (B085). */}
-              {recordRestrictions && (
-                <Box>
-                  <Typography variant="subtitle2">Record-related restrictions</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {recordRestrictions}
-                  </Typography>
-                </Box>
-              )}
-              {!resource.hours && (
-                <Typography variant="body2" color="text.secondary">
-                  Hours have not been confirmed. Contact before visiting.
-                </Typography>
-              )}
-            </Stack>
+            </Box>
           </CardContent>
         </Card>
-      </Box>
 
-      <Box component="section" aria-label="Location map" sx={{ mb: 3 }}>
-        <Button
-          variant="outlined"
-          onClick={() => setShowMap(!showMap)}
-          aria-expanded={showMap}
-          aria-controls="resource-location-map"
-          sx={{ minHeight: 44 }}
-        >
-          {showMap ? 'Hide map' : showDirections ? 'Show location map' : 'Show service area map'}
-        </Button>
-        {showMap && (
-          <Paper
-            id="resource-location-map"
+        {/* 4. Services */}
+        {hasServices ? (
+          <Card
             variant="outlined"
-            sx={{ mt: 2, overflow: 'hidden', borderRadius: 2 }}
+            sx={{ ...cardSx, gridArea: 'services' }}
+            component="section"
+            aria-labelledby="resource-services"
           >
-            <SingleResourceMap resource={resource} height="300px" showInfo={false} />
-          </Paper>
-        )}
-      </Box>
+            <CardContent sx={{ '&:last-child': { pb: 1 } }}>
+              <Typography id="resource-services" variant="h6" component="h2" sx={sectionTitleSx}>
+                Services offered
+              </Typography>
+              <List dense disablePadding>
+                {(resource.services_offered ?? []).map((service, index) => (
+                  <ListItem key={index} disableGutters sx={{ alignItems: 'flex-start' }}>
+                    <CheckCircleIcon color="success" sx={{ mr: 1, mt: '6px', fontSize: 18 }} />
+                    <ListItemText primary={service} />
+                  </ListItem>
+                ))}
+              </List>
+            </CardContent>
+          </Card>
+        ) : null}
 
-      <Box component="section" aria-label="Listing information" sx={{ mb: 3 }}>
-        <Typography variant="subtitle2">About this listing</Typography>
-        <Typography variant="body2" color="text.secondary">
-          {resource.ai_last_verified
-            ? 'Public-information checks do not confirm current openings or eligibility for you.'
-            : reviewedDate
-              ? 'Listing reviewed ' +
-                reviewedDate +
-                '. Contact the organization to confirm current details.'
-              : 'Check date unavailable. Contact the organization to confirm current details.'}
-        </Typography>
-        {resource.website && (
-          <MuiLink
-            onClick={handleWebsiteClick}
-            href={resource.website}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="body2"
-          >
-            Check the organization’s website
-          </MuiLink>
-        )}
-      </Box>
+        {/* 5. Listing information */}
+        <Box component="section" aria-label="Listing information" sx={{ gridArea: 'meta' }}>
+          <Typography variant="subtitle2">About this listing</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {resource.ai_last_verified
+              ? 'Public-information checks do not confirm current openings or eligibility for you.'
+              : reviewedDate
+                ? 'Listing reviewed ' +
+                  reviewedDate +
+                  '. Contact the organization to confirm current details.'
+                : 'Check date unavailable. Contact the organization to confirm current details.'}
+          </Typography>
+          {resource.website && (
+            <MuiLink
+              onClick={handleWebsiteClick}
+              href={resource.website}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="body2"
+            >
+              Check the organization’s website
+            </MuiLink>
+          )}
 
-      {/* Categories */}
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-          Categories
-        </Typography>
-        <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-          <Link
-            href={
-              resource.city && resource.state
-                ? generateCategoryInCityUrl(
-                    resource.city,
-                    resource.state,
-                    resource.primary_category as ResourceCategory
-                  )
-                : `/category/${resource.primary_category}`
-            }
-            style={{ textDecoration: 'none' }}
-          >
-            <Chip
-              icon={React.createElement(
-                getCategoryIcon(resource.primary_category as ResourceCategory)
-              )}
-              label={getCategoryLabel(resource.primary_category as ResourceCategory)}
-              clickable
-              sx={{
-                bgcolor: getCategoryColor(resource.primary_category as ResourceCategory),
-                color: getCategoryTextColor(resource.primary_category as ResourceCategory),
-                fontWeight: 600,
-                px: 0.5,
-                '& .MuiChip-icon': {
-                  color: getCategoryTextColor(resource.primary_category as ResourceCategory),
-                  fontSize: '1.1rem',
-                },
-                '&:hover': {
-                  bgcolor: getCategoryColor(resource.primary_category as ResourceCategory),
-                  opacity: 1,
-                },
-              }}
-            />
-          </Link>
-          {resource.categories &&
-            resource.categories
-              .filter((cat) => cat !== resource.primary_category)
-              .map((category) => {
-                const CategoryIcon = getCategoryIcon(category as ResourceCategory)
-                const categoryColor = getCategoryColor(category as ResourceCategory)
-                const categoryTextColor = getCategoryTextColor(category as ResourceCategory)
-                return (
+          {otherCategories.length > 0 && (
+            <Box sx={{ mt: 2 }}>
+              <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                Also listed under
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                {otherCategories.map((category) =>
+                  categoryChip(category as ResourceCategory, false)
+                )}
+              </Box>
+            </Box>
+          )}
+
+          {resource.tags && resource.tags.length > 0 && (
+            <Box sx={{ mt: 2 }}>
+              <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                Tags
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                {resource.tags.map((tag) => (
                   <Link
-                    key={category}
+                    key={tag}
                     href={
                       resource.city && resource.state
-                        ? generateCategoryInCityUrl(
-                            resource.city,
-                            resource.state,
-                            category as ResourceCategory
-                          )
-                        : `/category/${category}`
+                        ? generateTagInCityUrl(resource.city, resource.state, tag)
+                        : generateNationalTagUrl(tag)
                     }
                     style={{ textDecoration: 'none' }}
                   >
-                    <Chip
-                      icon={<CategoryIcon />}
-                      label={getCategoryLabel(category as ResourceCategory)}
-                      clickable
-                      sx={{
-                        bgcolor: categoryColor,
-                        color: categoryTextColor,
-                        px: 0.5,
-                        '& .MuiChip-icon': {
-                          color: categoryTextColor,
-                          fontSize: '1.1rem',
-                        },
-                        '&:hover': {
-                          opacity: 1,
-                        },
-                      }}
-                    />
+                    <Chip label={tag} size="small" variant="outlined" clickable />
                   </Link>
-                )
-              })}
+                ))}
+              </Box>
+            </Box>
+          )}
+
+          <Box sx={{ mt: 2 }}>
+            <Button
+              variant="text"
+              size="small"
+              startIcon={<FlagIcon />}
+              onClick={() => setShowReportModal(true)}
+              sx={{ ml: -1, textTransform: 'none' }}
+            >
+              Report a problem with this listing
+            </Button>
+          </Box>
+          <ReportProblemModal
+            open={showReportModal}
+            onClose={() => setShowReportModal(false)}
+            resourceId={resource.id}
+            resourceName={resource.name}
+          />
         </Box>
       </Box>
 
-      {/* Tags */}
-      {resource.tags && resource.tags.length > 0 && (
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-            Tags
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-            {resource.tags.map((tag) => (
-              <Link
-                key={tag}
-                href={
-                  resource.city && resource.state
-                    ? generateTagInCityUrl(resource.city, resource.state, tag)
-                    : generateNationalTagUrl(tag)
-                }
-                style={{ textDecoration: 'none' }}
-              >
-                <Chip label={tag} size="small" variant="outlined" clickable />
-              </Link>
-            ))}
-          </Box>
-        </Box>
-      )}
-
-      {/* Average Rating */}
-      <Box sx={{ mb: 2 }}>
+      {/* Ratings and reviews */}
+      <Box sx={{ mt: 4 }}>
         {(resource.rating_count ?? 0) > 0 && (resource.rating_average ?? 0) > 0 && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
             <Rating
@@ -797,7 +809,6 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
             </Typography>
           </Box>
         )}
-        {/* Interactive Rating - Rate this resource */}
         <Box>
           <Typography variant="body2" gutterBottom sx={{ fontWeight: 500 }}>
             Rate this resource:
@@ -806,7 +817,6 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
         </Box>
       </Box>
 
-      {/* Reviews Section */}
       <Box sx={{ mt: 4 }}>
         {showReviewForm && (
           <Box sx={{ mb: 4 }}>

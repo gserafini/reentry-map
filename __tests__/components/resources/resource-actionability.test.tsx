@@ -52,9 +52,11 @@ const resource = {
 
 describe('Resource actionability and honest evidence', () => {
   it.each([
-    ['214-555-0100', 'call'],
-    ['https://example.org', 'website'],
-    ['Click to open directions in Google Maps', 'directions'],
+    [/^Call Help Center at 214-555-0100$/, 'call'],
+    ['Website', 'website'],
+    ['example.org', 'website'],
+    ['Directions', 'directions'],
+    [/^123 Main St/, 'directions'],
     ['Check the organization’s website', 'website'],
   ] as const)(
     'records the visible contact link %s using the consent-gated queue',

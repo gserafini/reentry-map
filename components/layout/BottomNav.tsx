@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import { BottomNavigation, BottomNavigationAction, Paper, Box } from '@mui/material'
 import {
   Home as HomeIcon,
@@ -8,62 +8,63 @@ import {
   Favorite as FavoriteIcon,
   Person as PersonIcon,
 } from '@mui/icons-material'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
+
+const TABS = [
+  { value: 'home', label: 'Home', href: '/', icon: <HomeIcon /> },
+  { value: 'search', label: 'Search', href: '/resources', icon: <SearchIcon /> },
+  { value: 'saved', label: 'Saved', href: '/favorites', icon: <FavoriteIcon /> },
+  // /profile sends signed-out visitors to sign in.
+  { value: 'account', label: 'Account', href: '/profile', icon: <PersonIcon /> },
+] as const
+
+type TabValue = (typeof TABS)[number]['value']
+
+function getCurrentTab(pathname: string | null): TabValue | false {
+  if (!pathname) return false
+  if (pathname === '/') return 'home'
+  if (/^\/(resources|search)(\/|$)/.test(pathname)) return 'search'
+  if (/^\/favorites(\/|$)/.test(pathname)) return 'saved'
+  if (/^\/(profile|auth|my-suggestions)(\/|$)/.test(pathname)) return 'account'
+  // Listing, city and category pages are not one of the tabs.
+  return false
+}
 
 export function BottomNav() {
   const pathname = usePathname()
-  const router = useRouter()
-  const [value, setValue] = useState(0)
-
-  // Update active tab based on current route
-  useEffect(() => {
-    if (pathname === '/') setValue(0)
-    else if (pathname?.startsWith('/resources')) setValue(1)
-    else if (pathname?.startsWith('/favorites')) setValue(2)
-    else if (pathname?.startsWith('/protected') || pathname?.startsWith('/auth')) setValue(3)
-  }, [pathname])
-
-  const handleChange = (_event: React.SyntheticEvent, newValue: number) => {
-    setValue(newValue)
-
-    // Navigate based on selected tab
-    switch (newValue) {
-      case 0:
-        router.push('/')
-        break
-      case 1:
-        router.push('/resources')
-        break
-      case 2:
-        router.push('/favorites')
-        break
-      case 3:
-        router.push('/protected')
-        break
-    }
-  }
+  const current = getCurrentTab(pathname)
 
   return (
     <Box sx={{ display: { xs: 'block', md: 'none' } }}>
       <Paper
+        component="nav"
+        aria-label="App navigation"
         sx={{
           position: 'fixed',
           bottom: 0,
           left: 0,
           right: 0,
           zIndex: 1000,
+          pb: 'env(safe-area-inset-bottom)',
         }}
         elevation={3}
       >
-        <BottomNavigation value={value} onChange={handleChange} showLabels>
-          <BottomNavigationAction label="Home" icon={<HomeIcon />} />
-          <BottomNavigationAction label="Search" icon={<SearchIcon />} />
-          <BottomNavigationAction label="Favorites" icon={<FavoriteIcon />} />
-          <BottomNavigationAction label="Account" icon={<PersonIcon />} />
+        <BottomNavigation value={current} showLabels sx={{ height: 56 }}>
+          {TABS.map((tab) => (
+            <BottomNavigationAction
+              key={tab.value}
+              value={tab.value}
+              label={tab.label}
+              icon={tab.icon}
+              component={Link}
+              href={tab.href}
+              aria-current={current === tab.value ? 'page' : undefined}
+            />
+          ))}
         </BottomNavigation>
       </Paper>
-      {/* Spacer to prevent content from being hidden behind bottom nav */}
-      <Box sx={{ height: 56 }} />
+      {/* Keeps the footer clear of the fixed bar. */}
+      <Box sx={{ height: 'calc(56px + env(safe-area-inset-bottom))' }} />
     </Box>
   )
 }

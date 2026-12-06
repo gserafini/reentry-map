@@ -3,8 +3,11 @@
  * Dynamically generates breadcrumb trail based on how user arrived at the page
  */
 
-import { Breadcrumbs, Typography } from '@mui/material'
-import { NavigateNext as NavigateNextIcon } from '@mui/icons-material'
+import { Box, Breadcrumbs, Typography } from '@mui/material'
+import {
+  NavigateNext as NavigateNextIcon,
+  ChevronLeft as ChevronLeftIcon,
+} from '@mui/icons-material'
 import Link from 'next/link'
 import type { Resource, ResourceCategory } from '@/lib/types/database'
 import { generateCityUrl, generateCategoryInCityUrl, generateStateUrl } from '@/lib/utils/urls'
@@ -111,6 +114,12 @@ function generateBreadcrumbItems(resource: Resource, referer?: string) {
 
 export function SmartBreadcrumbs({ resource, referer }: SmartBreadcrumbsProps) {
   const items = generateBreadcrumbItems(resource, referer)
+  // Phones get one back link to the nearest list instead of a four-line trail.
+  const parent = items.length > 1 ? items[items.length - 2] : null
+  const parentLabel =
+    parent && items.length > 3 && resource.city && resource.state
+      ? `${parent.name} in ${resource.city}, ${resource.state}`
+      : parent?.name
 
   return (
     <>
@@ -119,10 +128,33 @@ export function SmartBreadcrumbs({ resource, referer }: SmartBreadcrumbsProps) {
         items={items.filter((item) => item.url).map((item) => ({ name: item.name, url: item.url }))}
       />
 
+      {parent?.url && (
+        <Box
+          component="nav"
+          aria-label="Back to list"
+          sx={{ display: { xs: 'block', md: 'none' }, mb: 1.5 }}
+        >
+          <Link
+            href={parent.url}
+            style={{ textDecoration: 'none', color: 'inherit', display: 'inline-flex' }}
+          >
+            <Typography
+              component="span"
+              variant="body2"
+              color="text.secondary"
+              sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 32 }}
+            >
+              <ChevronLeftIcon fontSize="small" sx={{ ml: -0.5 }} aria-hidden="true" />
+              {parentLabel}
+            </Typography>
+          </Link>
+        </Box>
+      )}
+
       {/* Visual Breadcrumbs for Users */}
       <Breadcrumbs
         separator={<NavigateNextIcon fontSize="small" />}
-        sx={{ mb: 3 }}
+        sx={{ mb: 3, display: { xs: parent?.url ? 'none' : 'block', md: 'block' } }}
         aria-label="breadcrumb"
       >
         {items.map((item, index) => {

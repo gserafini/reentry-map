@@ -310,6 +310,65 @@ describe('ResourceDetail', () => {
     expect(screen.queryByRole('button', { name: /get directions/i })).not.toBeInTheDocument()
   })
 
+  it('shows what the service is and how to reach it before the intake details', () => {
+    render(<ResourceDetail resource={mockResource} />)
+    const heading = screen.getByRole('heading', { level: 1, name: 'Test Resource' })
+    const description = screen.getByText('A test resource for employment services')
+    const call = screen.getByRole('link', { name: /^Call/ })
+    const details = screen.getByRole('heading', { name: 'Before you go' })
+    const following = Node.DOCUMENT_POSITION_FOLLOWING
+    expect(heading.compareDocumentPosition(description) & following).toBeTruthy()
+    expect(description.compareDocumentPosition(call) & following).toBeTruthy()
+    expect(call.compareDocumentPosition(details) & following).toBeTruthy()
+    expect(call).toHaveAttribute('href', 'tel:510-555-1234')
+    expect(call).toHaveTextContent('510-555-1234')
+  })
+
+  it('keeps problem reporting available below the listing details', () => {
+    render(<ResourceDetail resource={mockResource} />)
+    const details = screen.getByRole('heading', { name: 'Before you go' })
+    const report = screen.getByRole('button', { name: /Report a problem/ })
+    expect(details.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('offers the countywide service area map next to the coverage summary', () => {
+    render(
+      <ResourceDetail
+        resource={
+          {
+            ...mockResource,
+            address: '',
+            latitude: null,
+            longitude: null,
+            city: 'Somerset',
+            state: 'KY',
+            address_type: 'regional',
+            service_area: { type: 'county', values: ['Pulaski County, KY'] },
+          } as unknown as Resource
+        }
+      />
+    )
+    expect(screen.getByText('Serves Pulaski County, KY')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Show service area map/ })).toBeInTheDocument()
+    expect(screen.queryByText(/not a street address/)).not.toBeInTheDocument()
+  })
+
+  it('does not offer a map for nationwide services', () => {
+    render(
+      <ResourceDetail
+        resource={
+          {
+            ...mockResource,
+            address: '',
+            address_type: 'hotline',
+            service_area: { type: 'nationwide', values: ['United States'] },
+          } as unknown as Resource
+        }
+      />
+    )
+    expect(screen.queryByRole('button', { name: /map/i })).not.toBeInTheDocument()
+  })
+
   it('emits one resource JSON-LD node without duplicate microdata', () => {
     const { container } = render(<ResourceDetail resource={mockResource} />)
     expect(container.querySelectorAll('script[type="application/ld+json"]')).toHaveLength(1)
