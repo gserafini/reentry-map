@@ -130,7 +130,7 @@ function LazyResourceMap({ resource }: { resource: Resource }) {
       ref={containerRef}
       id="resource-location-map"
       sx={{
-        height: { xs: 240, md: 300 },
+        height: { xs: 260, md: 300 },
         overflow: 'hidden',
         borderRadius: 2,
         border: 1,

@@ -238,6 +238,8 @@ export function SingleResourceMap({
           fullscreenControl: true,
           zoomControl: true,
           gestureHandling: 'cooperative',
+          // Lets a drawn service area fill the frame instead of snapping a level out.
+          isFractionalZoomEnabled: drawBoundary,
         })
 
         mapInstanceRef.current = map
@@ -253,7 +255,7 @@ export function SingleResourceMap({
             clickable: false,
           })
           const [west, south, east, north] = boundaryPayload.bbox
-          map.fitBounds({ west, south, east, north }, 24)
+          map.fitBounds({ west, south, east, north }, { top: 44, right: 12, bottom: 12, left: 12 })
         }
 
         // Create info window (for showing resource info on click)
