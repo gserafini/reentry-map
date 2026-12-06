@@ -130,6 +130,41 @@ function getApproximateLocationPresentation(resource: Resource): {
   }
 }
 
+// Room for the "Shaded area" label at the top of the map.
+const BOUNDARY_PADDING = { top: 44, right: 12, bottom: 12, left: 12 }
+
+function mercatorY(latitude: number): number {
+  const sin = Math.sin((Math.max(-85.05112878, Math.min(85.05112878, latitude)) * Math.PI) / 180)
+  return 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)
+}
+
+/** Center and fractional zoom that show the whole bbox inside the padded frame. */
+export function fitBoundsView(
+  bbox: [number, number, number, number],
+  width: number,
+  height: number,
+  padding: { top: number; right: number; bottom: number; left: number }
+): { center: { lat: number; lng: number }; zoom: number } {
+  const [west, south, east, north] = bbox
+  const spanX = ((east - west) / 360) * 256
+  const spanY = (mercatorY(south) - mercatorY(north)) * 256
+  const usableWidth = Math.max(1, width - padding.left - padding.right)
+  const usableHeight = Math.max(1, height - padding.top - padding.bottom)
+  const zoom = Math.max(
+    2,
+    Math.min(18, Math.log2(Math.min(usableWidth / spanX, usableHeight / spanY)))
+  )
+  const scale = 256 * 2 ** zoom
+  // Shift the center so the area sits in the middle of the padded frame.
+  const centerX = (((west + east) / 2 + 180) / 360) * scale + (padding.right - padding.left) / 2
+  const centerY =
+    ((mercatorY(north) + mercatorY(south)) / 2) * scale + (padding.bottom - padding.top) / 2
+  const lng = (centerX / scale) * 360 - 180
+  const n = Math.PI - (2 * Math.PI * centerY) / scale
+  const lat = (180 / Math.PI) * Math.atan(Math.sinh(n))
+  return { center: { lat, lng }, zoom }
+}
+
 function escapeHtml(value: string | null | undefined): string {
   return String(value ?? '').replace(
     /[&<>"']/g,
@@ -218,15 +253,24 @@ export function SingleResourceMap({
           return
         }
 
-        const center = hasCoordinates
-          ? { lat: resource.latitude as number, lng: resource.longitude as number }
-          : drawBoundary
-            ? {
-                lat: (boundaryPayload.bbox[1] + boundaryPayload.bbox[3]) / 2,
-                lng: (boundaryPayload.bbox[0] + boundaryPayload.bbox[2]) / 2,
-              }
-            : { lat: 39.8, lng: -98.6 }
-        const zoom = getMapZoom(resource)
+        const containerWidth = mapRef.current.clientWidth
+        const containerHeight = mapRef.current.clientHeight
+        // An exact fractional view: Google's fitBounds can overshoot with fractional zoom.
+        const boundaryView =
+          drawBoundary && containerWidth > 0 && containerHeight > 0
+            ? fitBoundsView(boundaryPayload.bbox, containerWidth, containerHeight, BOUNDARY_PADDING)
+            : null
+        const center = boundaryView
+          ? boundaryView.center
+          : hasCoordinates
+            ? { lat: resource.latitude as number, lng: resource.longitude as number }
+            : drawBoundary
+              ? {
+                  lat: (boundaryPayload.bbox[1] + boundaryPayload.bbox[3]) / 2,
+                  lng: (boundaryPayload.bbox[0] + boundaryPayload.bbox[2]) / 2,
+                }
+              : { lat: 39.8, lng: -98.6 }
+        const zoom = boundaryView ? boundaryView.zoom : getMapZoom(resource)
 
         // Create map instance with Map ID for Advanced Markers
         const map = new google.maps.Map(mapRef.current, {
@@ -254,8 +298,10 @@ export function SingleResourceMap({
             strokeWeight: 2,
             clickable: false,
           })
-          const [west, south, east, north] = boundaryPayload.bbox
-          map.fitBounds({ west, south, east, north }, { top: 44, right: 12, bottom: 12, left: 12 })
+          if (!boundaryView) {
+            const [west, south, east, north] = boundaryPayload.bbox
+            map.fitBounds({ west, south, east, north }, BOUNDARY_PADDING)
+          }
         }
 
         // Create info window (for showing resource info on click)

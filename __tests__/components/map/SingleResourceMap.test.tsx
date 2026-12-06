@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 
-import { SingleResourceMap } from '@/components/map/SingleResourceMap'
+import { SingleResourceMap, fitBoundsView } from '@/components/map/SingleResourceMap'
 import type { Resource } from '@/lib/types/database'
 import { initializeGoogleMaps } from '@/lib/google-maps'
 
@@ -273,5 +273,31 @@ describe('SingleResourceMap', () => {
     )
     await waitFor(() => expect(global.google.maps.marker.AdvancedMarkerElement).toHaveBeenCalled())
     expect(global.fetch).not.toHaveBeenCalled()
+  })
+
+  it('computes a view that shows the whole service area inside the padded frame', () => {
+    const bbox: [number, number, number, number] = [-84.90698, 36.86713, -84.27858, 37.35573]
+    const padding = { top: 44, right: 12, bottom: 12, left: 12 }
+    const view = fitBoundsView(bbox, 350, 260, padding)
+    const scale = 256 * 2 ** view.zoom
+    const project = (lng: number, lat: number) => {
+      const sin = Math.sin((lat * Math.PI) / 180)
+      return {
+        x: ((lng + 180) / 360) * scale,
+        y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale,
+      }
+    }
+    const centre = project(view.center.lng, view.center.lat)
+    const nw = project(bbox[0], bbox[3])
+    const se = project(bbox[2], bbox[1])
+    const left = nw.x - (centre.x - 175)
+    const top = nw.y - (centre.y - 130)
+    const right = se.x - (centre.x - 175)
+    const bottom = se.y - (centre.y - 130)
+    expect(left).toBeGreaterThanOrEqual(12 - 0.5)
+    expect(top).toBeGreaterThanOrEqual(44 - 0.5)
+    expect(right).toBeLessThanOrEqual(350 - 12 + 0.5)
+    expect(bottom).toBeLessThanOrEqual(260 - 12 + 0.5)
+    expect(Math.max((right - left) / (350 - 24), (bottom - top) / (260 - 56))).toBeGreaterThan(0.99)
   })
 })
