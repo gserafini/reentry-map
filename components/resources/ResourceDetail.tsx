@@ -388,7 +388,7 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
           component="aside"
           aria-label="Contact and location"
           spacing={2}
-          sx={{ gridArea: 'aside', position: { md: 'sticky' }, top: { md: 88 } }}
+          sx={{ gridArea: 'aside' }}
         >
           <Card variant="outlined" sx={cardSx}>
             <CardContent sx={{ '&:last-child': { pb: 2 } }}>
