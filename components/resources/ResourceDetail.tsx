@@ -26,7 +26,6 @@ import {
   CheckCircle as CheckCircleIcon,
   LocationOn as LocationOnIcon,
   Edit as EditIcon,
-  Map as MapIcon,
 } from '@mui/icons-material'
 import type { Resource, ResourceCategory } from '@/lib/types/database'
 import { SingleResourceMap } from '@/components/map'
@@ -39,7 +38,7 @@ import { ReviewForm } from '@/components/user/ReviewForm'
 import { ReportProblemModal } from '@/components/user/ReportProblemModal'
 import { AdminResourceMetadata } from '@/components/admin/AdminResourceMetadata'
 import { AIVerifiedBadge } from '@/components/resources/AIVerifiedBadge'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Flag as FlagIcon } from '@mui/icons-material'
 import { useAuth } from '@/lib/hooks/useAuth'
 import { checkCurrentUserIsAdmin } from '@/lib/utils/admin'
@@ -98,11 +97,56 @@ type ResourceWithLocationMetadata = Resource & {
   service_area?: unknown
 }
 
+/**
+ * Shown by default, but the interactive map (a billed Google Maps load) only
+ * starts once the visitor scrolls near it.
+ */
+function LazyResourceMap({ resource }: { resource: Resource }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [nearView, setNearView] = useState(false)
+
+  useEffect(() => {
+    if (nearView) return
+    const element = containerRef.current
+    if (!element || typeof IntersectionObserver === 'undefined') {
+      setNearView(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearView(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '300px 0px' }
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [nearView])
+
+  return (
+    <Box
+      ref={containerRef}
+      id="resource-location-map"
+      sx={{
+        height: { xs: 240, md: 300 },
+        overflow: 'hidden',
+        borderRadius: 2,
+        border: 1,
+        borderColor: 'divider',
+        bgcolor: 'grey.100',
+      }}
+    >
+      {nearView && <SingleResourceMap resource={resource} height="100%" showInfo={false} />}
+    </Box>
+  )
+}
+
 const cardSx = { borderRadius: 2 } as const
 const sectionTitleSx = { fontSize: '1.125rem', fontWeight: 600, mb: 1.5 } as const
 
 export function ResourceDetail({ resource }: ResourceDetailProps) {
-  const [showMap, setShowMap] = useState(false)
   const [descriptionExpanded, setDescriptionExpanded] = useState(false)
   const [showReviewForm, setShowReviewForm] = useState(false)
   const [showReportModal, setShowReportModal] = useState(false)
@@ -539,43 +583,7 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
                   </>
                 )}
               </Box>
-              {canShowMap && (
-                <>
-                  <Button
-                    variant="outlined"
-                    fullWidth
-                    startIcon={<MapIcon />}
-                    onClick={() => setShowMap(!showMap)}
-                    aria-expanded={showMap}
-                    aria-controls="resource-location-map"
-                    sx={{ minHeight: 44 }}
-                  >
-                    {showMap
-                      ? 'Hide map'
-                      : showDirections
-                        ? 'Show location map'
-                        : 'Show service area map'}
-                  </Button>
-                  {showMap && (
-                    <Box
-                      id="resource-location-map"
-                      sx={{
-                        mt: 1.5,
-                        overflow: 'hidden',
-                        borderRadius: 2,
-                        border: 1,
-                        borderColor: 'divider',
-                      }}
-                    >
-                      <SingleResourceMap
-                        resource={resource}
-                        height="min(320px, 55vh)"
-                        showInfo={false}
-                      />
-                    </Box>
-                  )}
-                </>
-              )}
+              {canShowMap && <LazyResourceMap resource={resource} />}
             </CardContent>
           </Card>
         </Stack>

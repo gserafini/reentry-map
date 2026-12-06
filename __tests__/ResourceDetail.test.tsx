@@ -331,7 +331,7 @@ describe('ResourceDetail', () => {
     expect(details.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('offers the countywide service area map next to the coverage summary', () => {
+  it('shows the countywide service area map next to the coverage summary', () => {
     render(
       <ResourceDetail
         resource={
@@ -349,7 +349,10 @@ describe('ResourceDetail', () => {
       />
     )
     expect(screen.getByText('Serves Pulaski County, KY')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Show service area map/ })).toBeInTheDocument()
+    // The service area map is shown without a click.
+    const section = screen.getByRole('region', { name: 'Location map' })
+    expect(section).toHaveTextContent('Map')
+    expect(screen.queryByRole('button', { name: /Show service area map/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/not a street address/)).not.toBeInTheDocument()
   })
 
@@ -367,6 +370,7 @@ describe('ResourceDetail', () => {
       />
     )
     expect(screen.queryByRole('button', { name: /map/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('Map')).not.toBeInTheDocument()
   })
 
   it('emits one resource JSON-LD node without duplicate microdata', () => {

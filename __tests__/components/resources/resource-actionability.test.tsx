@@ -151,8 +151,8 @@ describe('Resource actionability and honest evidence', () => {
   it('puts contact and intake before the map without inventing walk-ins', () => {
     render(<ResourceDetail resource={resource} />)
     const call = screen.getByRole('link', { name: /^Call/ })
-    expect(screen.queryByTestId('detail-map')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Show location map/ }))
+    // The location map is shown without a click, after the contact actions.
+    expect(screen.queryByRole('button', { name: /Show location map/ })).not.toBeInTheDocument()
     const map = screen.getByTestId('detail-map')
     expect(call.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText(/Walk-ins welcome/i)).not.toBeInTheDocument()

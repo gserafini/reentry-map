@@ -2,7 +2,12 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { ImageResponse } from 'next/og'
-import { getResourceMapTarget, renderResourceMap } from '@/lib/seo/resource-og-map'
+import {
+  getResourceAreaTarget,
+  getResourceMapTarget,
+  renderResourceMap,
+  renderServiceAreaMap,
+} from '@/lib/seo/resource-og-map'
 import {
   OPEN_GRAPH_IMAGE_HEIGHT,
   OPEN_GRAPH_IMAGE_WIDTH,
@@ -24,7 +29,14 @@ const fonts = Promise.all([
 export async function GET(request: Request) {
   const model = parseOpenGraphImageParams(new URL(request.url).searchParams)
   const target = await getResourceMapTarget(model.resourceId).catch(() => null)
-  const mapImage = target ? await renderResourceMap(target) : null
+  // Non-physical services show their whole matched service area instead of a pin.
+  const areaTarget = target ? null : await getResourceAreaTarget(model.resourceId).catch(() => null)
+  const mapImage = target
+    ? await renderResourceMap(target)
+    : areaTarget
+      ? await renderServiceAreaMap(areaTarget)
+      : null
+  const showPin = Boolean(target)
   const titleSize = mapImage
     ? model.title.length > 40
       ? 60
@@ -135,22 +147,28 @@ export async function GET(request: Request) {
               src={mapImage}
               width={416}
               height={332}
-              alt="Street map centered on the published service location"
+              alt={
+                showPin
+                  ? 'Street map centered on the published service location'
+                  : `Map of the service area: ${areaTarget?.label ?? ''}`
+              }
             />
-            <svg
-              width="66"
-              height="84"
-              viewBox="0 0 38 48"
-              style={{ position: 'absolute', left: 175, top: 87.25 }}
-            >
-              <path
-                d="M19 2C9.6 2 2 9.6 2 19c0 12.7 17 26 17 26S36 31.7 36 19C36 9.6 28.4 2 19 2Z"
-                fill={model.accent}
-                stroke="white"
-                strokeWidth="3"
-              />
-              <circle cx="19" cy="19" r="6" fill="white" />
-            </svg>
+            {showPin && (
+              <svg
+                width="66"
+                height="84"
+                viewBox="0 0 38 48"
+                style={{ position: 'absolute', left: 175, top: 87.25 }}
+              >
+                <path
+                  d="M19 2C9.6 2 2 9.6 2 19c0 12.7 17 26 17 26S36 31.7 36 19C36 9.6 28.4 2 19 2Z"
+                  fill={model.accent}
+                  stroke="white"
+                  strokeWidth="3"
+                />
+                <circle cx="19" cy="19" r="6" fill="white" />
+              </svg>
+            )}
           </div>
         )}
       </div>

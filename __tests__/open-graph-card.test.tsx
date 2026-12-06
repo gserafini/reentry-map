@@ -17,9 +17,15 @@ vi.mock('next/og', () => ({
     }
   },
 }))
+const { getAreaTarget, renderAreaMap } = vi.hoisted(() => ({
+  getAreaTarget: vi.fn(),
+  renderAreaMap: vi.fn(),
+}))
 vi.mock('@/lib/seo/resource-og-map', () => ({
   getResourceMapTarget: getTarget,
   renderResourceMap: renderMap,
+  getResourceAreaTarget: getAreaTarget,
+  renderServiceAreaMap: renderAreaMap,
 }))
 import { GET } from '@/app/api/og/route'
 const ID = '78c6d0aa-9acc-446c-bb04-e328c90ebace'
@@ -35,6 +41,7 @@ describe('sharing image brand and phone readability', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     getTarget.mockResolvedValue(null)
+    getAreaTarget.mockResolvedValue(null)
   })
   it('uses the exact site wordmark at a recognizable size and removes miniature secondary copy', async () => {
     getTarget.mockResolvedValue({ latitude: 34.278, longitude: -119.292 })
@@ -97,5 +104,25 @@ describe('sharing image brand and phone readability', () => {
     expect(dom.textContent).toContain('Sacramento County, CA')
     expect(dom.querySelector('img[alt*="Street map"]')).toBeNull()
     expect(renderMap).not.toHaveBeenCalled()
+  })
+  it('shows a matched service area outline without a pin for regional listings', async () => {
+    getAreaTarget.mockResolvedValue({
+      label: 'Pulaski County, KY',
+      bbox: [-84.9, 36.87, -84.28, 37.36],
+      geojson: { type: 'FeatureCollection', features: [] },
+    })
+    renderAreaMap.mockResolvedValue(map)
+    const dom = await card({
+      kind: 'resource',
+      resourceId: ID,
+      title: 'RTEC — Pulaski County Demand-Response Rides',
+      location: 'Serves Pulaski County, KY',
+    })
+    expect(
+      dom.querySelector('img[alt="Map of the service area: Pulaski County, KY"]')
+    ).not.toBeNull()
+    expect(dom.querySelector('img[alt*="Street map"]')).toBeNull()
+    expect(dom.querySelector('svg path[d^="M19 2"]')).toBeNull()
+    expect(dom.textContent).toContain('© OpenStreetMap contributors')
   })
 })

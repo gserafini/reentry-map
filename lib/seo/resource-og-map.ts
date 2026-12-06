@@ -78,10 +78,20 @@ export function getTileLayout(
   return { zoom: ZOOM, tiles, pin: { x: width / 2, y: height / 2 } }
 }
 
+interface TileGrid {
+  zoom: number
+  tiles: Tile[]
+}
+
 /** Only on-demand viewport tiles; identifiable requests and a seven-day shared cache. */
-export async function renderResourceMap(target: MapTarget): Promise<string | null> {
+async function composeTiles(
+  layout: TileGrid,
+  overlaySvg?: string,
+  width = WIDTH,
+  height = HEIGHT,
+  output?: { width: number; height: number }
+): Promise<string | null> {
   try {
-    const layout = getTileLayout(target)
     const layers = await Promise.all(
       layout.tiles.map(async (tile) => {
         const response = await fetch(
@@ -103,24 +113,189 @@ export async function renderResourceMap(target: MapTarget): Promise<string | nul
           cropTop = Math.max(0, -tile.top)
         const left = Math.max(0, tile.left),
           top = Math.max(0, tile.top)
-        const width = Math.min(TILE_SIZE - cropLeft, WIDTH - left)
-        const height = Math.min(TILE_SIZE - cropTop, HEIGHT - top)
+        const tileWidth = Math.min(TILE_SIZE - cropLeft, width - left)
+        const tileHeight = Math.min(TILE_SIZE - cropTop, height - top)
         const input = await sharp(bytes, { limitInputPixels: TILE_SIZE * TILE_SIZE })
-          .extract({ left: cropLeft, top: cropTop, width, height })
+          .extract({ left: cropLeft, top: cropTop, width: tileWidth, height: tileHeight })
           .png()
           .toBuffer()
         return { input, left, top }
       })
     )
-    const image = await sharp({
-      create: { width: WIDTH, height: HEIGHT, channels: 3, background: '#e8f0f6' },
+    if (overlaySvg) layers.push({ input: Buffer.from(overlaySvg), left: 0, top: 0 })
+    let image = await sharp({
+      create: { width, height, channels: 3, background: '#e8f0f6' },
     })
       .composite(layers)
       .png()
       .toBuffer()
+    if (output && (output.width !== width || output.height !== height))
+      image = await sharp(image).resize(output.width, output.height).png().toBuffer()
     return `data:image/png;base64,${image.toString('base64')}`
   } catch {
     // No guessed position, fabricated roads or private provider error details.
     return null
   }
+}
+
+export async function renderResourceMap(target: MapTarget): Promise<string | null> {
+  return composeTiles(getTileLayout(target))
+}
+
+// ---------------------------------------------------------------------------
+// Service areas: the whole county, city or state outline for non-physical listings.
+
+export interface AreaTarget {
+  label: string
+  bbox: [number, number, number, number]
+  geojson: object
+}
+
+interface AreaRow {
+  address_type: string | null
+  state: string | null
+  service_area: unknown
+}
+
+const AREA_PADDING = 14
+const AREA_MIN_ZOOM = 3
+const AREA_MAX_ZOOM = 13
+// Larger areas (or ones crossing the antimeridian) are not readable at this size.
+const AREA_MAX_SPAN_DEGREES = 30
+
+function mercatorPixel(longitude: number, latitude: number, zoom: number) {
+  const scale = 2 ** zoom * TILE_SIZE
+  const clamped = Math.max(-85.05112878, Math.min(85.05112878, latitude))
+  const sin = Math.sin((clamped * Math.PI) / 180)
+  return {
+    x: ((longitude + 180) / 360) * scale,
+    y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale,
+  }
+}
+
+/**
+ * Tiles and a projection for an image that shows the whole bounding box. Tiles
+ * come from the next whole zoom level onto a larger canvas that is then scaled
+ * down to the output size, so any area fills the frame. project() returns output
+ * pixels; canvas* and scale describe the intermediate canvas.
+ */
+export function getAreaTileLayout(
+  bbox: [number, number, number, number],
+  width = WIDTH,
+  height = HEIGHT
+):
+  | (TileGrid & {
+      project: (longitude: number, latitude: number) => { x: number; y: number }
+      canvasWidth: number
+      canvasHeight: number
+      scale: number
+    })
+  | null {
+  const [west, south, east, north] = bbox
+  if (![west, south, east, north].every(Number.isFinite)) return null
+  if (east - west > AREA_MAX_SPAN_DEGREES || north - south > AREA_MAX_SPAN_DEGREES) return null
+  if (east <= west || north <= south) return null
+
+  const a0 = mercatorPixel(west, north, 0)
+  const b0 = mercatorPixel(east, south, 0)
+  const exactZoom = Math.min(
+    Math.log2((width - 2 * AREA_PADDING) / (b0.x - a0.x)),
+    Math.log2((height - 2 * AREA_PADDING) / (b0.y - a0.y))
+  )
+  const fractionalZoom = Math.max(AREA_MIN_ZOOM, Math.min(AREA_MAX_ZOOM, exactZoom))
+  const zoom = Math.ceil(fractionalZoom - 1e-9)
+  const scale = 2 ** (zoom - fractionalZoom)
+  const canvasWidth = Math.round(width * scale)
+  const canvasHeight = Math.round(height * scale)
+  const a = mercatorPixel(west, north, zoom)
+  const b = mercatorPixel(east, south, zoom)
+  const left = Math.floor((a.x + b.x) / 2 - canvasWidth / 2)
+  const top = Math.floor((a.y + b.y) / 2 - canvasHeight / 2)
+  const worldTiles = 2 ** zoom
+  const tiles: Tile[] = []
+  for (
+    let y = Math.floor(top / TILE_SIZE);
+    y <= Math.floor((top + canvasHeight - 1) / TILE_SIZE);
+    y++
+  ) {
+    for (
+      let x = Math.floor(left / TILE_SIZE);
+      x <= Math.floor((left + canvasWidth - 1) / TILE_SIZE);
+      x++
+    ) {
+      if (y >= 0 && y < worldTiles)
+        tiles.push({
+          x: ((x % worldTiles) + worldTiles) % worldTiles,
+          y,
+          left: x * TILE_SIZE - left,
+          top: y * TILE_SIZE - top,
+        })
+    }
+  }
+  const project = (longitude: number, latitude: number) => {
+    const point = mercatorPixel(longitude, latitude, zoom)
+    return { x: (point.x - left) / scale, y: (point.y - top) / scale }
+  }
+  return { zoom, tiles, project, canvasWidth, canvasHeight, scale }
+}
+
+type Ring = number[][]
+
+function collectPolygons(geojson: unknown): Ring[][] {
+  const polygons: Ring[][] = []
+  const visit = (geometry: { type?: string; coordinates?: unknown } | null | undefined) => {
+    if (!geometry) return
+    if (geometry.type === 'Polygon') polygons.push(geometry.coordinates as Ring[])
+    else if (geometry.type === 'MultiPolygon') polygons.push(...(geometry.coordinates as Ring[][]))
+  }
+  const root = geojson as {
+    type?: string
+    features?: { geometry?: { type?: string; coordinates?: unknown } }[]
+    geometry?: { type?: string; coordinates?: unknown }
+  }
+  if (root?.type === 'FeatureCollection') root.features?.forEach((f) => visit(f.geometry))
+  else if (root?.type === 'Feature') visit(root.geometry)
+  else visit(root as { type?: string; coordinates?: unknown })
+  return polygons
+}
+
+export async function getResourceAreaTarget(id: string | null): Promise<AreaTarget | null> {
+  if (!id || !RESOURCE_ID_PATTERN.test(id)) return null
+  const [row] = await sql<AreaRow[]>`
+    SELECT address_type, state, service_area FROM resources
+    WHERE id = ${id} AND status = 'active' LIMIT 1
+  `
+  if (!row || row.address_type === 'physical') return null
+  const { getServiceAreaBoundaries } = await import('@/lib/server/service-area-boundaries')
+  const area = await getServiceAreaBoundaries(row)
+  // Only fully matched areas: a partial outline would understate the coverage.
+  if (!area.geojson || !area.bbox || area.unresolved.length > 0) return null
+  return { label: area.label, bbox: area.bbox, geojson: area.geojson }
+}
+
+export async function renderServiceAreaMap(target: AreaTarget): Promise<string | null> {
+  const layout = getAreaTileLayout(target.bbox)
+  if (!layout) return null
+  const path = collectPolygons(target.geojson)
+    .flatMap((polygon) =>
+      polygon.map(
+        (ring) =>
+          ring
+            .map(([longitude, latitude], index) => {
+              const point = layout.project(longitude, latitude)
+              const x = point.x * layout.scale
+              const y = point.y * layout.scale
+              return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
+            })
+            .join('') + 'Z'
+      )
+    )
+    .join('')
+  if (!path) return null
+  // The overlay is drawn on the intermediate canvas, then scaled with the tiles.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.canvasWidth}" height="${layout.canvasHeight}"><path d="${path}" fill="#1976d2" fill-opacity="0.22" fill-rule="evenodd" stroke="#0d47a1" stroke-width="${(2.5 * layout.scale).toFixed(2)}" stroke-linejoin="round"/></svg>`
+  return composeTiles(layout, svg, layout.canvasWidth, layout.canvasHeight, {
+    width: WIDTH,
+    height: HEIGHT,
+  })
 }
