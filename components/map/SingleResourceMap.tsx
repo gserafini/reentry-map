@@ -130,8 +130,8 @@ function getApproximateLocationPresentation(resource: Resource): {
   }
 }
 
-// Room for the "Shaded area" label at the top of the map.
-const BOUNDARY_PADDING = { top: 44, right: 12, bottom: 12, left: 12 }
+// Room for the "Shaded area" label at the top and Google's attribution bar at the bottom.
+const BOUNDARY_PADDING = { top: 44, right: 14, bottom: 30, left: 14 }
 
 function mercatorY(latitude: number): number {
   const sin = Math.sin((Math.max(-85.05112878, Math.min(85.05112878, latitude)) * Math.PI) / 180)
@@ -281,6 +281,8 @@ export function SingleResourceMap({
           streetViewControl: !drawBoundary,
           fullscreenControl: true,
           zoomControl: true,
+          // The pan pad crowds a small embedded map; dragging and zoom buttons remain.
+          cameraControl: false,
           gestureHandling: 'cooperative',
           // Lets a drawn service area fill the frame instead of snapping a level out.
           isFractionalZoomEnabled: drawBoundary,
