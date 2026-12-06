@@ -16,6 +16,6 @@ describe('homepage metadata', () => {
     const first = Array.isArray(images) ? images[0] : images
     const url = typeof first === 'string' ? first : first?.url
     expect(String(url)).toContain('/api/og?')
-    expect(String(url)).toContain('v=3')
+    expect(String(url)).toContain('v=4')
   })
 })

@@ -126,7 +126,8 @@ function buildHighlights(kind: OpenGraphImageKind, count: number | null): string
 export function createOpenGraphImage(input: OpenGraphImageInput): OpenGraphImageMetadata {
   const params = new URLSearchParams()
   params.set('kind', input.kind || 'directory')
-  params.set('v', '3')
+  // v4 (2026-12-06): service-area outlines on non-physical listings.
+  params.set('v', '4')
   const resourceId = input.kind === 'resource' ? parseResourceId(input.resourceId || null) : null
   if (resourceId) {
     params.set('resourceId', resourceId)
