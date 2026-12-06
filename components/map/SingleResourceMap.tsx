@@ -301,6 +301,17 @@ export function SingleResourceMap({
           if (!boundaryView) {
             const [west, south, east, north] = boundaryPayload.bbox
             map.fitBounds({ west, south, east, north }, BOUNDARY_PADDING)
+          } else {
+            // Raster maps (no WebGL) cannot show fractional zoom and round it, which
+            // can clip the outline; step down to the whole level that still fits.
+            const keepWholeAreaOnRaster = () => {
+              const renderingType = map.getRenderingType?.()
+              if (renderingType && renderingType === google.maps.RenderingType?.RASTER) {
+                map.setZoom(Math.floor(boundaryView.zoom))
+              }
+            }
+            map.addListener?.('renderingtype_changed', keepWholeAreaOnRaster)
+            keepWholeAreaOnRaster()
           }
         }
 
