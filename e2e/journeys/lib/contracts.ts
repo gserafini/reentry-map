@@ -342,7 +342,23 @@ export async function checkListingPage(j: Journey, page: Page, rec: DbResource, 
     url,
   })
 
-  // Page head: canonical (path), title, description, Open Graph image.
+  // Page head: canonical (path), title, description, Open Graph image. After a client-side
+  // navigation Next.js swaps the head a moment after the title, so wait (up to 5 s) for the
+  // canonical to settle; a canonical that never updates still fails below.
+  await page
+    .waitForFunction(
+      (path) => {
+        const href = document.querySelector('link[rel=canonical]')?.getAttribute('href') || ''
+        try {
+          return new URL(href, location.href).pathname === path
+        } catch {
+          return false
+        }
+      },
+      listingPath(rec),
+      { timeout: 5000 }
+    )
+    .catch(() => undefined)
   const head = await page.evaluate(() => ({
     canonical: document.querySelector('link[rel=canonical]')?.getAttribute('href') || '',
     title: document.title,
