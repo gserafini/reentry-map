@@ -6,6 +6,7 @@
 import type { Resource } from '@/lib/types/database'
 import { serializeJsonLd } from '@/lib/utils/structured-data'
 import { buildResourceSchema, buildSiteIdentitySchema } from '@/lib/seo/resource-schema'
+import { absoluteListingUrl } from '@/lib/public-data/listing'
 
 const SITE_URL = 'https://reentrymap.org'
 
@@ -77,7 +78,14 @@ export function ItemList({ name, description, url, resources }: ItemListProps) {
     numberOfItems: resources.slice(0, 20).length,
     itemListElement: resources.slice(0, 20).map((resource, index) => {
       const { ['@context']: _context, ...item } = buildResourceSchema(resource)
-      return { '@type': 'ListItem', position: index + 1, item }
+      // Point agents at our listing page; the item's own url is the organization's website.
+      const listingUrl = absoluteListingUrl(resource)
+      return {
+        '@type': 'ListItem',
+        position: index + 1,
+        url: listingUrl,
+        item: { ...item, '@id': `${listingUrl}#listing` },
+      }
     }),
   }
 

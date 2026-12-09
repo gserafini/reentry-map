@@ -203,3 +203,33 @@ it('connects a collection page to its one bounded ItemList and matching URL', ()
   expect(itemList.numberOfItems).toBe(20)
   expect(itemList.itemListElement).toHaveLength(20)
 })
+
+describe('ItemList for agents (I058 J15)', () => {
+  it('links each item to its Reentry Map listing page, not only the organization website', () => {
+    const holder = document.createElement('div')
+    holder.innerHTML = renderToStaticMarkup(
+      <ItemList
+        name="Dallas resources"
+        description="Useful help"
+        url="/tx/dallas"
+        resources={[
+          {
+            id: 'r1',
+            name: 'Help Center',
+            city: 'Dallas',
+            state: 'TX',
+            slug: 'help-center',
+            website: 'https://help.example.org',
+            primary_category: 'general-support',
+            address: '1 Main St',
+          } as unknown as Resource,
+        ]}
+      />
+    )
+    const data = JSON.parse(holder.querySelector('script')!.textContent!)
+    expect(data.itemListElement[0].url).toBe('https://reentrymap.org/tx/dallas/help-center')
+    expect(data.itemListElement[0].item['@id']).toBe(
+      'https://reentrymap.org/tx/dallas/help-center#listing'
+    )
+  })
+})

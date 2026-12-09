@@ -66,6 +66,8 @@ export function FavoriteButton({ resourceId, resource, size = 'medium' }: Favori
             disabled={loading || checking}
             aria-label={label}
             aria-pressed={isFav}
+            // 44px touch target on phones (visitor journeys J1/J3: the heart was 40px).
+            sx={size === 'small' ? undefined : { minWidth: 44, minHeight: 44 }}
           >
             {loading || checking ? (
               <CircularProgress size={size === 'small' ? 16 : size === 'large' ? 28 : 20} />

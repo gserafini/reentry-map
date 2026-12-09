@@ -9,18 +9,26 @@ import { LocationProvider } from '@/lib/context/LocationContext'
 import { FavoritesProvider } from '@/lib/context/FavoritesContext'
 import { PWAWrapper } from '@/components/pwa/PWAWrapper'
 
+// Shared component defaults: every loading spinner has an accessible name (axe
+// aria-progressbar-name, found by visitor journey J5).
+const components = {
+  MuiCircularProgress: { defaultProps: { 'aria-label': 'Loading' } },
+}
+
 // Create MUI theme with dark mode support
 const lightTheme = createTheme({
   palette: {
     mode: 'light',
     primary: { main: '#1565c0' },
   },
+  components,
 })
 
 const darkTheme = createTheme({
   palette: {
     mode: 'dark',
   },
+  components,
 })
 
 function MuiThemeWrapper({ children }: { children: React.ReactNode }) {

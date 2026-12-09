@@ -94,15 +94,16 @@ function publicHours(hours: unknown): PublicListing['hours'] {
   }
 }
 
-/** The review date as the page shows it (listing timezone), as YYYY-MM-DD. */
+/** The review date as the page shows it (listing timezone), as YYYY-MM-DD. The database driver
+ * returns timestamps as Date objects; strings are accepted too (found by journey J15). */
 function reviewDate(resource: Resource): string | null {
   const candidates: Array<[unknown, string]> = [
     [resource.last_verified_at, resource.timezone || 'UTC'],
     [resource.verified_date, 'UTC'],
   ]
   for (const [value, timeZone] of candidates) {
-    if (typeof value !== 'string' || !value) continue
-    const date = new Date(value)
+    if (!(value instanceof Date) && (typeof value !== 'string' || !value)) continue
+    const date = value instanceof Date ? value : new Date(value)
     if (Number.isNaN(date.getTime())) continue
     try {
       return new Intl.DateTimeFormat('en-CA', {

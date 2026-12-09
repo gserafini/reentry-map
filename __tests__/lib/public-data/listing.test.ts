@@ -108,6 +108,16 @@ describe('public listing data (I059)', () => {
     expect(listing.location.summary).toBeTruthy()
   })
 
+  it('reads review dates the database driver returns as Date objects (found by J15)', () => {
+    const listing = buildPublicListing({
+      ...base,
+      last_verified_at: new Date('2026-11-11T02:27:11Z'),
+    } as unknown as Resource)
+    // 02:27 UTC on Nov 11 is Nov 10 in Pacific time, as the page shows it.
+    expect(listing.lastReviewed).toBe('2026-11-10')
+    expect(listing.checkType).toBe('reviewed')
+  })
+
   it('reports unconfirmed hours, free-text hours, unsafe websites and automated checks honestly', () => {
     const none = buildPublicListing({ ...base, hours: null } as unknown as Resource)
     expect(none.hours).toEqual({ byDay: null, text: null, confirmed: false })
