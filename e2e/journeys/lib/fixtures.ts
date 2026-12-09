@@ -249,6 +249,10 @@ export const test = base.extend<Fixtures>({
           const url = m.location().url || ''
           // A tile that fails to download is not an app error; the app's own failures are.
           if (OSM_TILE_PATTERN.test(url)) return
+          // NextAuth logs this when the browser cancels its session check because the visitor
+          // navigated (Back) mid-request; nothing failed for the visitor.
+          if (/\[next-auth\]\[error\]\[CLIENT_FETCH_ERROR\][\s\S]*Failed to fetch/.test(m.text()))
+            return
           meta.consoleErrors.push(`${m.text().slice(0, 200)} @ ${url.slice(0, 100)}`)
         })
         page.on('pageerror', (e) => meta.pageErrors.push(String(e).slice(0, 300)))

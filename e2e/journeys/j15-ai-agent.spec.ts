@@ -372,6 +372,9 @@ test(
       const urls = (lists[0]?.itemListElement || []).map(
         (e) => e.item?.['@id'] || e.url || e.item?.url || ''
       )
+      // Place pages (city, category) carry an ItemList; search results (/resources) need not:
+      // agents get those as JSON from /data/resources.json.
+      if (path.startsWith('/resources')) continue
       j.check(
         `${path}: JSON-LD ItemList of canonical listing URLs`,
         urls.length > 0 &&

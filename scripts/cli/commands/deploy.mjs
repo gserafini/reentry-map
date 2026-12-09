@@ -8,6 +8,8 @@
  *   status                 Check target status (HTTP + PM2)
  */
 import { parseArgs } from 'node:util'
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
 import { error, summary, success } from '../output.mjs'
@@ -24,6 +26,10 @@ Subcommands:
                            Runs: git pull --ff-only, npm ci, npm run build, pm2 restart --update-env
 
   --local --revision SHA  Build an exact committed local revision (no GitHub pull)
+  --skip-journeys "why"   Production only: deploy without a passing visitor-journey run
+                          (live-outage repairs); the reason is logged. Normally production
+                          needs a passing staging run of npm run test:journeys for the
+                          same revision within 24 hours (I058).
   --dry-run               Preview deployment commands only
   refresh-staging-resources [--apply] [--dry-run]
                           Preview/copy public listings to staging; no users copied
@@ -136,6 +142,53 @@ export function buildDeployCommand(target, { local = false, revision } = {}) {
   return `cd ${shellQuote(target.cwd)} && { ${clean}; } && { ${sync}; } && npm ci && npm run build && pm2 restart ${shellQuote(target.appName)} --update-env`
 }
 
+export const JOURNEY_RECEIPTS = '/home/reentrymap/journey-runs/receipts'
+const RECEIPT_MAX_AGE_MS = 24 * 60 * 60 * 1000
+
+/**
+ * I058 gate: production needs a passing visitor-journey run on staging for this exact revision.
+ * Receipts are written by `npm run test:journeys` (e2e/journeys) when every required check passes.
+ */
+export function checkJourneyReceipt(revision, { dir = JOURNEY_RECEIPTS, now = Date.now() } = {}) {
+  const how =
+    'Deploy the revision to staging, run `npm run test:journeys` in ~/reentry-map-staging (as reentrymap), ' +
+    'fix any failures, then deploy again. For a live-outage repair only, pass --skip-journeys "reason".'
+  if (!/^[a-f0-9]{40}$/.test(revision || '')) {
+    return {
+      ok: false,
+      message: `Production deploys need --revision SHA so the journey run can be checked. ${how}`,
+    }
+  }
+  const file = join(dir, `${revision}.json`)
+  if (!existsSync(file)) {
+    return { ok: false, message: `No visitor-journey run for ${revision.slice(0, 7)}. ${how}` }
+  }
+  let receipt
+  try {
+    receipt = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return { ok: false, message: `Unreadable journey receipt ${file}. ${how}` }
+  }
+  if (receipt.revision !== revision || !receipt.passed) {
+    return {
+      ok: false,
+      message: `The journey run for ${revision.slice(0, 7)} did not pass: ${receipt.failed ?? '?'} required checks failed (${receipt.runDir || file}). ${how}`,
+    }
+  }
+  const age = now - Date.parse(receipt.finishedAt)
+  if (!(age >= 0 && age <= RECEIPT_MAX_AGE_MS)) {
+    return {
+      ok: false,
+      message: `The journey run for ${revision.slice(0, 7)} is older than 24 hours. ${how}`,
+    }
+  }
+  return {
+    ok: true,
+    message: `Visitor journeys passed for ${revision.slice(0, 7)} at ${receipt.finishedAt}.`,
+    receipt,
+  }
+}
+
 async function deployTarget(targetName, args = []) {
   const { values } = parseArgs({
     args,
@@ -143,11 +196,29 @@ async function deployTarget(targetName, args = []) {
       local: { type: 'boolean' },
       revision: { type: 'string' },
       'dry-run': { type: 'boolean' },
+      'skip-journeys': { type: 'string' },
     },
     allowPositionals: true,
     strict: true,
   })
   const target = getTargetConfig(targetName)
+  if (targetName === 'production' && !values['dry-run']) {
+    const skip = values['skip-journeys']?.trim()
+    if (skip) {
+      const line = `${new Date().toISOString()} ${values.revision || 'no-revision'} skipped journeys: ${skip}\n`
+      try {
+        mkdirSync(JOURNEY_RECEIPTS, { recursive: true })
+        appendFileSync(join(JOURNEY_RECEIPTS, 'overrides.log'), line)
+      } catch {
+        // Logging the override must not block an outage repair.
+      }
+      console.log(`Journey gate skipped: ${skip}`)
+    } else {
+      const gate = checkJourneyReceipt(values.revision)
+      if (!gate.ok) throw new Error(gate.message)
+      console.log(gate.message)
+    }
+  }
   const deployCmd = buildDeployCommand(target, values)
   if (values['dry-run']) {
     console.log(deployCmd)
