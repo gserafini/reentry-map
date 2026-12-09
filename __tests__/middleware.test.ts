@@ -120,6 +120,19 @@ describe('middleware', () => {
       expect(csp).toContain("frame-ancestors 'none'")
     })
 
+    it('allows the configured map tile host in img-src (OpenStreetMap by default)', () => {
+      middleware(createMockRequest('/'))
+      expect(mockHeaders.get('Content-Security-Policy')).toMatch(
+        /img-src [^;]*https:\/\/tile\.openstreetmap\.org/
+      )
+      vi.stubEnv('MAP_TILE_URL', 'https://tiles.example.org/{z}/{x}/{y}.png')
+      middleware(createMockRequest('/'))
+      expect(mockHeaders.get('Content-Security-Policy')).toMatch(
+        /img-src [^;]*https:\/\/tiles\.example\.org/
+      )
+      vi.unstubAllEnvs()
+    })
+
     it('adds X-XSS-Protection', () => {
       const request = createMockRequest('/')
       middleware(request)

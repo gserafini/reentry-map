@@ -43,6 +43,8 @@ describe('admin resource import location types', () => {
       })
     )
     process.env.GOOGLE_MAPS_KEY = 'test-key'
+    // This test checks field pass-through using a Google-shaped geocoder reply.
+    process.env.PLACE_SEARCH_PROVIDER = 'google'
 
     vi.doMock('@/lib/utils/admin-auth', () => ({
       checkAdminAuth: vi.fn().mockResolvedValue({ isAuthorized: true, authMethod: 'api_key' }),
@@ -96,6 +98,7 @@ describe('admin resource import location types', () => {
       longitude: -101.8552,
       formattedAddress: 'Lubbock, TX, USA',
     })
+    delete process.env.PLACE_SEARCH_PROVIDER
   })
 
   it('creates same-name non-physical siblings without creating a synthetic parent row', async () => {

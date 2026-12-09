@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, resetRouterMocks } from '@/__tests__/test-utils'
 import { LocationInput } from '@/components/search/LocationInput'
 import { LocationProvider } from '@/lib/context/LocationContext'
+vi.mock('@/components/map/MapProviderContext', () => ({
+  useMapProvider: () => ({ map: 'leaflet', placeSearch: 'google', tiles: {} }),
+}))
 vi.mock('@/lib/google-maps', () => ({
   initializeGoogleMaps: async () => ({ places: {}, geocoding: {} }),
 }))

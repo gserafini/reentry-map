@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { rateLimit } from '@/lib/rate-limit'
 import { getTrustedClientIP } from '@/lib/utils/client-ip'
+import { getTileOrigin } from '@/lib/maps/provider-config'
 
 // Rate limit configurations per route pattern
 const RATE_LIMITS: Record<string, { limit: number; windowMs: number }> = {
@@ -93,8 +94,8 @@ function addSecurityHeaders(response: NextResponse): NextResponse {
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://maps.googleapis.com https://maps.gstatic.com",
       // Styles: self + inline for MUI/Tailwind + Google Fonts
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      // Images: self + data URIs + Google Maps tiles + Gravatar
-      "img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.gravatar.com https://www.gravatar.com",
+      // Images: self + data URIs + the configured map tiles (Leaflet) + Google Maps tiles + Gravatar
+      `img-src 'self' data: blob: ${getTileOrigin()} https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.gravatar.com https://www.gravatar.com`,
       // Fonts: self + Google Fonts
       "font-src 'self' https://fonts.gstatic.com",
       // Workers: Google Maps uses blob workers for WebGL

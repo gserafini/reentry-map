@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 
-import { SingleResourceMap, fitBoundsView } from '@/components/map/SingleResourceMap'
+import {
+  GoogleSingleResourceMap as SingleResourceMap,
+  fitBoundsView,
+} from '@/components/map/google/GoogleSingleResourceMap'
 import type { Resource } from '@/lib/types/database'
 import { initializeGoogleMaps } from '@/lib/google-maps'
 

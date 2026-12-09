@@ -4,6 +4,8 @@
 
 No billable API spend without approval (Gabriel, December 9):
 
+- Maps and place search are swappable providers (`lib/maps/provider-config.ts`). Defaults are free: Leaflet with OpenStreetMap tiles for every map, and our own Census data for the "Where?" box (towns, counties, states and ZIP codes; `/api/places/*`, migrations 039-040, `scripts/geo/import-zip-centroids.mjs`) and for address geocoding (US Census Geocoder, `/api/geocode`). Set `MAP_PROVIDER=google` and/or `PLACE_SEARCH_PROVIDER=google` and restart to switch back to Google; `MAP_TILE_URL`/`MAP_TILE_ATTRIBUTION` change the tile source. The Content-Security-Policy allows the configured tile host.
+- Local maps no longer draw statewide or nationwide services around their office city, which dragged a city map across the country; those services stay in the list.
 - Listing pages show a free static map: our own image from OpenStreetMap tiles with the building's pin or the shaded service area (`GET /api/resources/:id/map-image`, cached). The interactive Google map, billed per load, opens only when a visitor taps Explore map. Service-area captions name any part that could not be drawn.
 - The listing-verification AI uses only the local model; its automatic fallback to the paid Anthropic API is removed (the check is skipped and the suggestion goes to human review).
 

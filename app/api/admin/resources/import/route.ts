@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { geocodeAddressServer } from '@/lib/server/geocode'
 import { checkAdminAuth } from '@/lib/utils/admin-auth'
 import { db } from '@/lib/db/client'
 import { resources } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { checkForDuplicate, getCanonicalOrganizationName } from '@/lib/utils/deduplication'
 import type { NewResource, Resource } from '@/lib/db/schema'
-import type { GoogleMapsGeocodingResponse } from '@/lib/types/google-maps'
 import {
   buildGeocodingAddress,
   hasPlausibleStreetAddress,
@@ -21,26 +21,15 @@ import {
 async function geocodeResource(
   query: string
 ): Promise<{ latitude: number; longitude: number; formattedAddress: string } | null> {
-  const apiKey = process.env.GOOGLE_MAPS_KEY
-  if (!apiKey) return null
-
-  const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${apiKey}`
-
-  try {
-    const response = await fetch(url)
-    const data = (await response.json()) as GoogleMapsGeocodingResponse
-    if (data.status === 'OK' && data.results.length > 0) {
-      const loc = data.results[0].geometry.location
-      return {
-        latitude: loc.lat,
-        longitude: loc.lng,
-        formattedAddress: data.results[0].formatted_address,
+  // Configured provider (free Census Geocoder by default; Google only when configured).
+  const result = await geocodeAddressServer(query)
+  return result
+    ? {
+        latitude: result.latitude,
+        longitude: result.longitude,
+        formattedAddress: result.formattedAddress,
       }
-    }
-  } catch (err) {
-    console.error(`Geocoding failed for "${query}":`, err)
-  }
-  return null
+    : null
 }
 
 /**

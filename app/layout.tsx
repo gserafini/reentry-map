@@ -7,6 +7,8 @@ import { authOptions } from '@/lib/auth/config'
 import { Providers } from './providers'
 import { ClientAppBar } from '@/components/layout/ClientAppBar'
 import { BottomNav } from '@/components/layout/BottomNav'
+import { MapProviderProvider } from '@/components/map/MapProviderContext'
+import { getMapProviderConfig } from '@/lib/maps/provider-config'
 import { Footer } from '@/components/layout/Footer'
 import { AuthButton } from '@/components/auth-button'
 import { AdminStatusBar } from '@/components/admin/AdminStatusBar'
@@ -85,31 +87,33 @@ export default async function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className={`${geistSans.className} antialiased`}>
         <Providers>
-          {isAdmin && <AdminStatusBar />}
-          <Box
-            sx={{
-              display: 'flex',
-              flexDirection: 'column',
-              minHeight: '100vh',
-              pt: isAdmin ? '32px' : 0, // Top padding only when admin status bar is visible
-            }}
-          >
-            <ClientAppBar
-              authButton={<AuthButton userEmail={userEmail} isAdmin={isAdmin} />}
-              isAuthenticated={isAuthenticated}
-            />
+          <MapProviderProvider config={getMapProviderConfig()}>
+            {isAdmin && <AdminStatusBar />}
             <Box
-              component="main"
               sx={{
-                flexGrow: 1,
-                pb: { xs: 7, md: 0 }, // padding-bottom for mobile bottom nav
+                display: 'flex',
+                flexDirection: 'column',
+                minHeight: '100vh',
+                pt: isAdmin ? '32px' : 0, // Top padding only when admin status bar is visible
               }}
             >
-              {children}
+              <ClientAppBar
+                authButton={<AuthButton userEmail={userEmail} isAdmin={isAdmin} />}
+                isAuthenticated={isAuthenticated}
+              />
+              <Box
+                component="main"
+                sx={{
+                  flexGrow: 1,
+                  pb: { xs: 7, md: 0 }, // padding-bottom for mobile bottom nav
+                }}
+              >
+                {children}
+              </Box>
+              <Footer />
+              <BottomNav />
             </Box>
-            <Footer />
-            <BottomNav />
-          </Box>
+          </MapProviderProvider>
         </Providers>
       </body>
     </html>

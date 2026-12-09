@@ -22,6 +22,9 @@ const mocks = vi.hoisted(() => ({
   geocode: vi.fn(async () => ({ results: [] })),
 }))
 vi.mock('@/lib/context/LocationContext', () => ({ useUserLocation: () => mocks.context }))
+vi.mock('@/components/map/MapProviderContext', () => ({
+  useMapProvider: () => ({ map: 'leaflet', placeSearch: 'google', tiles: {} }),
+}))
 vi.mock('@/lib/google-maps', () => ({
   initializeGoogleMaps: async () => ({
     places: {

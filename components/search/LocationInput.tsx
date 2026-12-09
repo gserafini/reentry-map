@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { TextField, MenuItem, ListItemIcon, ListItemText, CircularProgress } from '@mui/material'
 import { MyLocation as MyLocationIcon, Place as PlaceIcon } from '@mui/icons-material'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import { getPathLocation, resolveSearchLocation } from '@/lib/utils/search-location'
-import { initializeGoogleMaps } from '@/lib/google-maps'
+import { useMapProvider } from '@/components/map/MapProviderContext'
+import { getPlaceSearchClient, type PlaceSuggestion } from '@/lib/places/client'
 import { isValidCoordinates } from '@/lib/hooks/useLocation'
 import { useUserLocation } from '@/lib/context/LocationContext'
 import { parseStateLocationName, resolveVisibleLocationName } from '@/lib/utils/location-scope'
@@ -16,8 +17,10 @@ interface LocationInputProps {
 }
 
 /**
- * LocationInput with "Current Location" option and Google Places Autocomplete
- * Dropdown location picker for header search
+ * LocationInput with "Current Location" option and place autocomplete.
+ * Dropdown location picker for header search. Suggestions, coordinates and reverse lookups
+ * come from the configured place-search provider (free Census data by default, Google
+ * Places only when PLACE_SEARCH_PROVIDER=google); see lib/places/client.ts.
  */
 export function LocationInput({
   fullWidth = false,
@@ -33,15 +36,17 @@ export function LocationInput({
   const urlLocationName = locationScope.label === 'Nationwide' ? null : locationScope.label
   const useHomeDefault = pathname === '/'
 
+  const { placeSearch } = useMapProvider()
+  const client = useMemo(() => getPlaceSearchClient(placeSearch), [placeSearch])
+
   const geolocationRequested = useRef(false)
   const [locationError, setLocationError] = useState('')
   const [inputValue, setInputValue] = useState('')
   const [hoverText, setHoverText] = useState('')
-  const [placesLibrary, setPlacesLibrary] = useState<google.maps.PlacesLibrary | null>(null)
-  const [geocodingLibrary, setGeocodingLibrary] = useState<google.maps.GeocodingLibrary | null>(
-    null
-  )
-  const [predictions, setPredictions] = useState<google.maps.places.AutocompletePrediction[]>([])
+  const [clientReady, setClientReady] = useState(!client.preload)
+  const [predictions, setPredictions] = useState<PlaceSuggestion[]>([])
+  const suggestSeq = useRef(0)
+  const suggestTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [showDropdown, setShowDropdown] = useState(false)
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState(-1)
@@ -81,17 +86,34 @@ export function LocationInput({
     [router, searchParams, pathname]
   )
 
-  // Initialize Google Maps services (singleton - safe to call from multiple instances)
+  // Warm up the provider. Only Google needs it (singleton script load, safe from many
+  // instances); the census client has no preload, so nothing external is ever loaded.
   useEffect(() => {
-    initializeGoogleMaps()
-      .then(({ places, geocoding }) => {
-        setPlacesLibrary(places)
-        setGeocodingLibrary(geocoding)
+    if (!client.preload) {
+      setClientReady(true)
+      return
+    }
+    let cancelled = false
+    setClientReady(false)
+    client
+      .preload()
+      .then(() => {
+        if (!cancelled) setClientReady(true)
       })
       .catch((err) => {
         console.error('Error loading Google Maps:', err)
       })
-  }, [])
+    return () => {
+      cancelled = true
+    }
+  }, [client])
+
+  useEffect(
+    () => () => {
+      if (suggestTimer.current) clearTimeout(suggestTimer.current)
+    },
+    []
+  )
 
   // Update input value when displayName changes
   useEffect(() => {
@@ -118,7 +140,7 @@ export function LocationInput({
       loading ||
       !coordinates ||
       source !== 'geolocation' ||
-      !geocodingLibrary ||
+      !clientReady ||
       isReverseGeocoding
     ) {
       return
@@ -131,37 +153,9 @@ export function LocationInput({
       let formattedLocation = 'Current Location'
 
       try {
-        const { Geocoder } = geocodingLibrary
-        const geocoder = new Geocoder()
-
-        const result = await geocoder.geocode({
-          location: {
-            lat: coordinates.latitude,
-            lng: coordinates.longitude,
-          },
-        })
-
-        if (result.results && result.results.length > 0) {
-          // Find the most appropriate result (locality level)
-          const cityResult =
-            result.results.find((r) => r.types.includes('locality')) || result.results[0]
-
-          // Extract city and state from address components
-          let city = ''
-          let state = ''
-
-          for (const component of cityResult.address_components) {
-            if (component.types.includes('locality')) {
-              city = component.long_name
-            }
-            if (component.types.includes('administrative_area_level_1')) {
-              state = component.short_name
-            }
-          }
-
-          // Format as "City, State"
-          formattedLocation = city && state ? `${city}, ${state}` : cityResult.formatted_address
-        }
+        // "City, State" for the fix, or null when no name is known
+        formattedLocation =
+          (await client.reverse(coordinates.latitude, coordinates.longitude)) || formattedLocation
       } catch (err) {
         console.debug('Location name unavailable; using GPS coordinates:', err)
       } finally {
@@ -177,7 +171,8 @@ export function LocationInput({
     coordinates,
     source,
     loading,
-    geocodingLibrary,
+    clientReady,
+    client,
     isReverseGeocoding,
     updateURLWithLocation,
     onValidityChange,
@@ -208,7 +203,7 @@ export function LocationInput({
         e.preventDefault()
         if (selectedIndex === -1) {
           const first = predictions[0]
-          if (first) handlePlaceSelect(first.place_id, first.description)
+          if (first) handlePlaceSelect(first.id, first.description)
           return
         }
 
@@ -219,7 +214,7 @@ export function LocationInput({
         // Index 1 to predictions.length = predictions
         else if (selectedIndex <= predictions.length) {
           const prediction = predictions[selectedIndex - 1]
-          handlePlaceSelect(prediction.place_id, prediction.description)
+          handlePlaceSelect(prediction.id, prediction.description)
         }
         break
       case 'Escape':
@@ -230,11 +225,25 @@ export function LocationInput({
     }
   }
 
+  // Fetch suggestions; a response that arrives after a newer keystroke is dropped
+  const fetchSuggestions = async (value: string, seq: number) => {
+    try {
+      const suggestions = await client.suggest(value)
+      if (seq === suggestSeq.current) setPredictions(suggestions)
+    } catch (err) {
+      console.error('Autocomplete error:', err)
+      if (seq === suggestSeq.current) setPredictions([])
+    }
+  }
+
   // Handle input change and fetch predictions
-  const handleInputChange = async (value: string) => {
+  const handleInputChange = (value: string) => {
     setInputValue(value)
     setLocationError('')
     onValidityChange?.(false)
+
+    const seq = ++suggestSeq.current
+    if (suggestTimer.current) clearTimeout(suggestTimer.current)
 
     if (!value.trim()) {
       setPredictions([])
@@ -244,23 +253,10 @@ export function LocationInput({
 
     setShowDropdown(true)
 
-    if (placesLibrary) {
-      try {
-        const { AutocompleteService } = placesLibrary
-        const service = new AutocompleteService()
-
-        const request = {
-          input: value,
-          componentRestrictions: { country: 'us' },
-          types: ['(regions)'],
-        }
-
-        const response = await service.getPlacePredictions(request)
-        setPredictions(response?.predictions || [])
-      } catch (err) {
-        console.error('Autocomplete error:', err)
-        setPredictions([])
-      }
+    if (client.debounceMs > 0) {
+      suggestTimer.current = setTimeout(() => void fetchSuggestions(value, seq), client.debounceMs)
+    } else {
+      void fetchSuggestions(value, seq)
     }
   }
 
@@ -277,40 +273,36 @@ export function LocationInput({
 
   // Handle place selection from autocomplete
   const handlePlaceSelect = async (placeId: string, description: string) => {
-    if (!placesLibrary) return
-
     // Clear hover text immediately to prevent flash
     setHoverText('')
     // Set input value immediately so text stays visible
     setInputValue(description)
+    // Drop any suggestion response still in flight
+    suggestSeq.current++
+    if (suggestTimer.current) clearTimeout(suggestTimer.current)
 
     try {
-      const { Place } = placesLibrary
-
-      const place = new Place({ id: placeId })
-      await place.fetchFields({ fields: ['location'] })
-
-      if (place.location) {
-        const coords = {
-          latitude: place.location.lat(),
-          longitude: place.location.lng(),
-        }
-
-        if (!isValidCoordinates(coords) || !description.trim()) {
-          setLocationError('Location unavailable. Choose another suggestion.')
-          onValidityChange?.(false)
-          return
-        }
-
-        // Use description as display name (e.g., "Oakland, CA" or "94601")
-        onValidityChange?.(true)
-        setManualLocation(coords, description)
-        // Update URL with location params
-        updateURLWithLocation(coords.latitude, coords.longitude, description)
-        setShowDropdown(false)
-        setPredictions([])
-        // Don't call onLocationChange - let user press Enter to submit
+      const resolved = await client.resolve(placeId, description)
+      const name = resolved?.displayName || description
+      const coords = resolved && {
+        latitude: resolved.latitude,
+        longitude: resolved.longitude,
       }
+
+      if (!coords || !isValidCoordinates(coords) || !name.trim()) {
+        setLocationError('Location unavailable. Choose another suggestion.')
+        onValidityChange?.(false)
+        return
+      }
+
+      // Use the suggestion text as display name (e.g., "Oakland, CA")
+      onValidityChange?.(true)
+      setManualLocation(coords, name)
+      // Update URL with location params
+      updateURLWithLocation(coords.latitude, coords.longitude, name)
+      setShowDropdown(false)
+      setPredictions([])
+      // Don't call onLocationChange - let user press Enter to submit
     } catch (err) {
       console.error('Error fetching place details:', err)
     }
@@ -425,11 +417,11 @@ export function LocationInput({
           {/* Autocomplete predictions */}
           {predictions.map((prediction, index) => (
             <MenuItem
-              key={prediction.place_id}
+              key={prediction.id}
               id={`location-option-${index + 1}`}
               role="option"
               aria-selected={selectedIndex === index + 1}
-              onClick={() => handlePlaceSelect(prediction.place_id, prediction.description)}
+              onClick={() => handlePlaceSelect(prediction.id, prediction.description)}
               onMouseEnter={() => {
                 setHoverText(prediction.description)
                 setSelectedIndex(index + 1) // +1 because index 0 is Current Location
@@ -449,8 +441,8 @@ export function LocationInput({
                 <PlaceIcon sx={{ color: 'text.secondary', fontSize: 20 }} />
               </ListItemIcon>
               <ListItemText
-                primary={prediction.structured_formatting.main_text}
-                secondary={prediction.structured_formatting.secondary_text}
+                primary={prediction.mainText ?? prediction.description}
+                secondary={prediction.secondaryText}
                 primaryTypographyProps={{
                   sx: {
                     color: 'text.primary',

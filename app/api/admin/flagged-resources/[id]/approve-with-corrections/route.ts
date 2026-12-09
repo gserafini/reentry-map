@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { geocodeGoogleShape, serverGeocodingAvailable } from '@/lib/server/geocode'
 import { checkAdminAuth } from '@/lib/utils/admin-auth'
-import { env } from '@/lib/env'
 import { db } from '@/lib/db/client'
 import { resources, resourceSuggestions } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
-import type { GoogleMapsGeocodingResponse } from '@/lib/types/google-maps'
 import { buildGeocodingAddress, hasPlausibleStreetAddress } from '@/lib/utils/resource-location'
 import { markVerificationLogHumanReview } from '@/lib/utils/verification-log-human-review'
 
@@ -155,11 +154,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           .filter(Boolean)
           .join(', ')
 
-        if (env.GOOGLE_MAPS_KEY) {
+        if (serverGeocodingAvailable()) {
           try {
-            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(fullAddress)}&key=${env.GOOGLE_MAPS_KEY}`
-            const geocodeResponse = await fetch(geocodeUrl)
-            const geocodeData = (await geocodeResponse.json()) as GoogleMapsGeocodingResponse
+            const geocodeData = await geocodeGoogleShape(fullAddress)
 
             if (geocodeData.status === 'OK' && geocodeData.results[0]) {
               latitude = geocodeData.results[0].geometry.location.lat
@@ -180,7 +177,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           }
         } else {
           return NextResponse.json(
-            { error: 'Geocoding not configured (GOOGLE_MAPS_KEY missing)' },
+            {
+              error:
+                'Geocoding not configured (set GOOGLE_MAPS_KEY or use the default census provider)',
+            },
             { status: 500 }
           )
         }
@@ -198,11 +198,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
         const cityAddress = `${mergedData.city}, ${mergedData.state}`
 
-        if (env.GOOGLE_MAPS_KEY) {
+        if (serverGeocodingAvailable()) {
           try {
-            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(cityAddress)}&key=${env.GOOGLE_MAPS_KEY}`
-            const geocodeResponse = await fetch(geocodeUrl)
-            const geocodeData = (await geocodeResponse.json()) as GoogleMapsGeocodingResponse
+            const geocodeData = await geocodeGoogleShape(cityAddress)
 
             if (geocodeData.status === 'OK' && geocodeData.results[0]) {
               latitude = geocodeData.results[0].geometry.location.lat
@@ -222,7 +220,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           }
         } else {
           return NextResponse.json(
-            { error: 'Geocoding not configured (GOOGLE_MAPS_KEY missing)' },
+            {
+              error:
+                'Geocoding not configured (set GOOGLE_MAPS_KEY or use the default census provider)',
+            },
             { status: 500 }
           )
         }
@@ -252,11 +253,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           )
         }
 
-        if (env.GOOGLE_MAPS_KEY) {
+        if (serverGeocodingAvailable()) {
           try {
-            const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(geocodingAddress)}&key=${env.GOOGLE_MAPS_KEY}`
-            const geocodeResponse = await fetch(geocodeUrl)
-            const geocodeData = (await geocodeResponse.json()) as GoogleMapsGeocodingResponse
+            const geocodeData = await geocodeGoogleShape(geocodingAddress)
 
             if (geocodeData.status === 'OK' && geocodeData.results[0]) {
               latitude = geocodeData.results[0].geometry.location.lat
@@ -276,7 +275,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           }
         } else {
           return NextResponse.json(
-            { error: 'Geocoding not configured (GOOGLE_MAPS_KEY missing)' },
+            {
+              error:
+                'Geocoding not configured (set GOOGLE_MAPS_KEY or use the default census provider)',
+            },
             { status: 500 }
           )
         }

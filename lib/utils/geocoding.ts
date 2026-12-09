@@ -96,6 +96,31 @@ export async function geocodeAddress(address: string): Promise<GeocodingResult |
       }
     }
 
+    // No Google script on the page (the default, free provider): ask the server, which uses
+    // the Census Geocoder and our Census place list (PLACE_SEARCH_PROVIDER).
+    if (typeof window !== 'undefined' && !('google' in window)) {
+      const response = await fetch(`/api/geocode?address=${encodeURIComponent(address)}`)
+      if (!response.ok) return null
+      const data = (await response.json()) as {
+        latitude: number
+        longitude: number
+        formattedAddress: string
+        county?: string
+        state?: string
+        city?: string
+        zip?: string
+      }
+      return {
+        latitude: data.latitude,
+        longitude: data.longitude,
+        formattedAddress: data.formattedAddress,
+        county: data.county,
+        state: data.state,
+        city: data.city,
+        zip: data.zip,
+      }
+    }
+
     return null
   } catch (error) {
     console.error('Geocoding error:', error)

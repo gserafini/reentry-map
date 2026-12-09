@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
-import { ResourceMap } from '@/components/map/ResourceMap'
+import { GoogleResourceMap as ResourceMap } from '@/components/map/google/GoogleResourceMap'
 import type { Resource } from '@/lib/types/database'
 
 // Mock Google Maps initialization
