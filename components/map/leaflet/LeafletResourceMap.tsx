@@ -85,6 +85,17 @@ function categoryIcon(category: string, selected: boolean): L.DivIcon {
   })
 }
 
+/**
+ * Popups fit beside the zoom buttons (top left). On a phone-width map the default
+ * 320px popup is wider than the room left, so the buttons covered its left edge.
+ */
+function popupOptions(map: L.Map): L.PopupOptions {
+  return {
+    maxWidth: Math.max(200, Math.min(320, map.getSize().x - 110)),
+    autoPanPaddingTopLeft: [52, 12],
+  }
+}
+
 const AREA_STYLE: L.PathOptions = {
   color: '#1976d2',
   opacity: 0.9,
@@ -382,7 +393,7 @@ export function LeafletResourceMap({
                 )
               : L.circle(position, { ...AREA_STYLE, radius: approximateLocation.radiusMeters })
           const showInfo = () => {
-            L.popup({ maxWidth: 320 }).setLatLng(position).setContent(content()).openOn(map)
+            L.popup(popupOptions(map)).setLatLng(position).setContent(content()).openOn(map)
           }
           shape.on('click', () => {
             showInfo()
@@ -403,7 +414,7 @@ export function LeafletResourceMap({
           alt: resource.name,
           riseOnHover: true,
         })
-        marker.bindPopup(() => content(), { maxWidth: 320 })
+        marker.bindPopup(() => content(), popupOptions(map))
         marker.on('click', notifyClick)
         exactMarkers.push(marker)
         bounds.extend(position)
