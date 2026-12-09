@@ -2,7 +2,7 @@ import { test, expect } from './lib/fixtures'
 import { NO_PASSWORD_REASON, RATE_LIMIT_REASON, hasPassword, signIn } from './lib/auth'
 import { reportsWithMarker, suggestionsWithMarker } from './lib/account'
 import { cleanupRun, runMarker } from './lib/cleanup'
-import { ORIGIN } from './lib/env'
+import { ORIGIN, IS_STAGING } from './lib/env'
 import { golden } from './lib/golden'
 
 /**
@@ -16,6 +16,8 @@ test.use({ trace: 'off' })
 test.describe.configure({ mode: 'serial' })
 
 test.afterAll(async ({}, info) => {
+  // The tests skip off staging, so there is nothing to clean up (and cleanup refuses there).
+  if (!IS_STAGING) return
   const marker = runMarker('J14', info.project.name)
   const counts = cleanupRun({ marker })
   console.log(`[cleanup] ${marker}: ${JSON.stringify(counts)}`)

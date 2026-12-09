@@ -3,7 +3,7 @@ import { NO_PASSWORD_REASON, RATE_LIMIT_REASON, hasPassword, signIn } from './li
 import { reportsWithMarker, suggestionsWithMarker } from './lib/account'
 import { cleanupRun, runMarker } from './lib/cleanup'
 import { acquire, release } from './lib/lock'
-import { ORIGIN } from './lib/env'
+import { ORIGIN, IS_STAGING } from './lib/env'
 import { golden } from './lib/golden'
 import { listingPath } from './lib/urls'
 
@@ -21,6 +21,8 @@ test.beforeEach(() => acquire('visitor-account'))
 test.afterEach(() => release('visitor-account'))
 
 test.afterAll(async ({}, info) => {
+  // The tests skip off staging, so there is nothing to clean up (and cleanup refuses there).
+  if (!IS_STAGING) return
   const marker = runMarker('J10', info.project.name)
   const counts = cleanupRun({ marker })
   console.log(`[cleanup] ${marker}: ${JSON.stringify(counts)}`)

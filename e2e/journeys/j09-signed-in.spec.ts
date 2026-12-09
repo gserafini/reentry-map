@@ -1,4 +1,5 @@
 import { test, expect } from './lib/fixtures'
+import { IS_STAGING } from './lib/env'
 import { NO_PASSWORD_REASON, RATE_LIMIT_REASON, hasPassword, signIn } from './lib/auth'
 import { accountCounts, favoriteIds, freshListings, ratingOf, reviewOf } from './lib/account'
 import { cleanupRun, runMarker } from './lib/cleanup'
@@ -19,6 +20,8 @@ test.afterEach(() => release('visitor-account'))
 
 const touched: string[] = []
 test.afterAll(async ({}, info) => {
+  // The tests skip off staging, so there is nothing to clean up (and cleanup refuses there).
+  if (!IS_STAGING) return
   const marker = runMarker('J9', info.project.name)
   const counts = cleanupRun({ marker, resourceIds: touched })
   console.log(`[cleanup] ${marker}: ${JSON.stringify(counts)}`)
