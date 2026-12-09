@@ -34,9 +34,16 @@ export const publicSuggestionSchema = z.object({
   primary_category: text(100),
   categories: list,
   tags: list,
+  // Free text from the public form ("Tue and Thu 10 AM - 1 PM") or hours by day.
   hours: z
-    .record(z.string().max(100), z.string().max(500))
-    .refine((value) => Object.keys(value).length <= 30)
+    .string()
+    .trim()
+    .max(500)
+    .or(
+      z
+        .record(z.string().max(100), z.string().max(500))
+        .refine((value) => Object.keys(value).length <= 30)
+    )
     .nullable()
     .optional(),
   services_offered: list,

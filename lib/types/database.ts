@@ -204,7 +204,11 @@ export type Database = {
           created_at: string | null
           created_resource_id: string | null
           description: string | null
+          email: string | null
+          hours: string | Record<string, unknown> | null
           id: string
+          latitude: number | null
+          longitude: number | null
           name: string
           personal_experience: string | null
           phone: string | null
@@ -222,7 +226,11 @@ export type Database = {
           created_at?: string | null
           created_resource_id?: string | null
           description?: string | null
+          email?: string | null
+          hours?: string | Record<string, unknown> | null
           id?: string
+          latitude?: number | null
+          longitude?: number | null
           name: string
           personal_experience?: string | null
           phone?: string | null
@@ -240,7 +248,11 @@ export type Database = {
           created_at?: string | null
           created_resource_id?: string | null
           description?: string | null
+          email?: string | null
+          hours?: string | Record<string, unknown> | null
           id?: string
+          latitude?: number | null
+          longitude?: number | null
           name?: string
           personal_experience?: string | null
           phone?: string | null

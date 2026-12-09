@@ -21,7 +21,7 @@ interface ResourceSuggestionInsert {
   primary_category?: string | null
   categories?: string[] | null
   tags?: string[] | null
-  hours?: Record<string, unknown> | null
+  hours?: string | Record<string, unknown> | null
   services_offered?: string[] | null
   eligibility_requirements?: string | null
   languages?: string[] | null

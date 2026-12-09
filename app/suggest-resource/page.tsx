@@ -73,30 +73,31 @@ export default function SuggestResourcePage() {
     }
   }, [isAuthenticated])
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts. The listener calls the latest handlers through a ref, so a
+  // shortcut always submits every field's current value (it used to keep stale ones).
+  const shortcutHandlersRef = useRef({ submit: (_another: boolean) => {}, geocode: () => {} })
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Ctrl+S / Cmd+S - Submit
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault()
-        handleSubmit(false)
+        shortcutHandlersRef.current.submit(false)
       }
       // Ctrl+Shift+S / Cmd+Shift+S - Submit and suggest another
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'S') {
         e.preventDefault()
-        handleSubmit(true)
+        shortcutHandlersRef.current.submit(true)
       }
       // Ctrl+G / Cmd+G - Geocode address
       if ((e.ctrlKey || e.metaKey) && e.key === 'g') {
         e.preventDefault()
-        handleGeocode()
+        shortcutHandlersRef.current.geocode()
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, category, address])
+  }, [])
 
   const handleGeocode = async () => {
     if (!address) {
@@ -152,7 +153,11 @@ export default function SuggestResourcePage() {
         category,
         address: address.trim() || null,
         phone: phone.trim() || null,
+        email: email.trim() || null,
         website: website.trim() || null,
+        hours: hours.trim() || null,
+        latitude,
+        longitude,
         reason: notes.trim() || null,
       }
 
@@ -184,6 +189,10 @@ export default function SuggestResourcePage() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    shortcutHandlersRef.current = { submit: handleSubmit, geocode: handleGeocode }
+  })
 
   const resetForm = () => {
     setName('')
@@ -282,8 +291,9 @@ export default function SuggestResourcePage() {
 
             <Grid size={{ xs: 12, md: 4 }}>
               <FormControl fullWidth required>
-                <InputLabel>Category</InputLabel>
+                <InputLabel id="suggest-category-label">Category</InputLabel>
                 <Select
+                  labelId="suggest-category-label"
                   value={category}
                   label="Category"
                   onChange={(e) => setCategory(e.target.value)}

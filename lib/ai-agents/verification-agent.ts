@@ -34,10 +34,7 @@ export interface ResourceSuggestion extends BaseResourceSuggestion {
   city?: string | null
   state?: string | null
   zip?: string | null
-  latitude?: number | null
-  longitude?: number | null
-  email?: string | null
-  hours?: Record<string, unknown> | null
+  // email, hours, latitude and longitude now come from the base row type.
   services_offered?: string[] | null
   eligibility_requirements?: string | null
   required_documents?: string[] | null

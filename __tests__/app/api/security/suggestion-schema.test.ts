@@ -56,3 +56,14 @@ describe('public suggestion content schema', () => {
     }
   })
 })
+
+describe('suggestion hours (B114)', () => {
+  it('accepts the free-text hours the public form collects', async () => {
+    const { publicSuggestionSchema } = await import('@/lib/validation/suggestion')
+    const parsed = publicSuggestionSchema.safeParse({
+      name: 'X',
+      hours: 'Tue and Thu 10 AM - 1 PM',
+    })
+    expect(parsed.success).toBe(true)
+  })
+})
