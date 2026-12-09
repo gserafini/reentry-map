@@ -346,7 +346,8 @@ export function ResultsExplorer({
             sx={{
               position: { md: 'sticky' },
               top: { md: 190 },
-              scrollMarginTop: 8,
+              // Clears the 52px sticky header when the Map button scrolls here on a phone.
+              scrollMarginTop: 64,
               border: 1,
               borderColor: 'divider',
               borderRadius: 2,
