@@ -25,6 +25,7 @@ import {
 } from '@/lib/analytics/search-journey'
 import { ResourceList } from '@/components/resources/ResourceList'
 import { ResourceMap } from '@/components/map'
+import type { MapFocusRequest } from '@/components/map/ResourceMap'
 import { CategoryFilter } from './CategoryFilter'
 import { DistanceFilter } from './DistanceFilter'
 import { SortDropdown } from './SortDropdown'
@@ -65,6 +66,7 @@ export function ResultsExplorer({
   const [view, setView] = useState<'list' | 'map'>('list')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null)
+  const [mapFocus, setMapFocus] = useState<MapFocusRequest | null>(null)
   const [pendingBounds, setPendingBounds] = useState<MapViewportBounds | null>(null)
   const categories = getSelectedCategories(params, pathname)
   const tags = [
@@ -256,6 +258,11 @@ export function ResultsExplorer({
               selectedResourceId={selectedResourceId}
               onResourceSelect={(id) => {
                 setSelectedResourceId(id)
+                // A new request each press, so the same card's Map button works again.
+                setMapFocus((previous) => ({
+                  resourceId: id,
+                  requestId: (previous?.requestId ?? 0) + 1,
+                }))
                 setView('map')
               }}
               userLocation={
@@ -329,6 +336,7 @@ export function ResultsExplorer({
               viewportBounds={location.viewportBounds}
               fitToResources={!location.coordinates}
               selectedResourceId={selectedResourceId}
+              focusRequest={mapFocus}
               onResourceClick={selectFromMap}
               onViewportBoundsChange={setPendingBounds}
             />

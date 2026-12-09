@@ -35,8 +35,18 @@ const FIT_PADDING: L.PointExpression = [50, 50]
 const MAX_FIT_ZOOM = 15
 
 interface OverlayAction {
-  position: L.LatLngExpression
-  openInfo: () => void
+  position: L.LatLngTuple
+  /** Opens the popup without reporting a click (the list asked to show it). */
+  showInfo: () => void
+  /** Exact pins only; service areas have none. */
+  marker?: L.Marker
+  category?: string
+}
+
+type ClusterGroup = L.LayerGroup & {
+  addLayers: (layers: L.Layer[]) => void
+  hasLayer: (layer: L.Layer) => boolean
+  zoomToShowLayer: (layer: L.Marker, callback: () => void) => void
 }
 
 /** leaflet.markercluster extends the global L, so expose it before loading the plugin. */
@@ -83,6 +93,7 @@ export function LeafletResourceMap({
   radiusMiles,
   viewportBounds,
   selectedResourceId,
+  focusRequest,
   onResourceClick,
   onViewportBoundsChange,
   height = '500px',
@@ -103,6 +114,11 @@ export function LeafletResourceMap({
   const lastFramingResourcesRef = useRef<typeof resources | null>(null)
   const lastFramingScopeRef = useRef<string | null>(null)
   const clusterReadyRef = useRef<Promise<boolean> | null>(null)
+  const clusterGroupRef = useRef<ClusterGroup | null>(null)
+  const selectedResourceIdRef = useRef<string | null>(selectedResourceId ?? null)
+  const highlightedIdRef = useRef<string | null>(null)
+  const pendingFocusRef = useRef<string | null>(null)
+  const focusMoveEndRef = useRef<(() => void) | null>(null)
 
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -123,6 +139,36 @@ export function LeafletResourceMap({
   useEffect(() => {
     onResourceClickRef.current = onResourceClick
   }, [onResourceClick])
+
+  /** Carry out a pending "show on map" request once its pin or area is drawn. */
+  const showPendingFocus = () => {
+    const map = mapInstanceRef.current
+    const id = pendingFocusRef.current
+    const action = id ? overlayActionsRef.current.get(id) : undefined
+    if (!map || !action) return
+    pendingFocusRef.current = null
+    if (focusMoveEndRef.current) map.off('moveend', focusMoveEndRef.current)
+    focusMoveEndRef.current = null
+
+    const cluster = clusterGroupRef.current
+    if (action.marker && cluster?.hasLayer(action.marker)) {
+      // markercluster pans to an off-screen pin, or zooms into the cluster that hides it.
+      const moves = !(map.hasLayer(action.marker) && map.getBounds().contains(action.position))
+      if (moves) suppressViewportSyncRef.current = true
+      cluster.zoomToShowLayer(action.marker, () => {
+        if (moves) suppressViewportSyncRef.current = false
+        action.showInfo()
+      })
+      return
+    }
+    const onMoveEnd = () => {
+      focusMoveEndRef.current = null
+      action.showInfo()
+    }
+    focusMoveEndRef.current = onMoveEnd
+    map.once('moveend', onMoveEnd)
+    map.panTo(action.position)
+  }
 
   useEffect(() => {
     onViewportBoundsChangeRef.current = onViewportBoundsChange
@@ -247,6 +293,7 @@ export function LeafletResourceMap({
     let cancelled = false
     layer.clearLayers()
     overlayActionsRef.current = new Map()
+    clusterGroupRef.current = null
 
     void (async () => {
       const needsCounties = resources.some(
@@ -309,19 +356,24 @@ export function LeafletResourceMap({
                   { style: AREA_STYLE }
                 )
               : L.circle(position, { ...AREA_STYLE, radius: approximateLocation.radiusMeters })
-          const openInfo = () => {
+          const showInfo = () => {
             L.popup({ maxWidth: 320 }).setLatLng(position).setContent(content()).openOn(map)
-            notifyClick()
           }
-          shape.on('click', openInfo)
+          shape.on('click', () => {
+            showInfo()
+            notifyClick()
+          })
           shape.addTo(layer)
           bounds.extend(shape.getBounds())
-          actions.set(resource.id, { position, openInfo })
+          actions.set(resource.id, { position, showInfo })
           continue
         }
 
         const marker = L.marker(position, {
-          icon: categoryIcon(resource.primary_category, selectedResourceId === resource.id),
+          icon: categoryIcon(
+            resource.primary_category,
+            selectedResourceIdRef.current === resource.id
+          ),
           title: resource.name,
           alt: resource.name,
           riseOnHover: true,
@@ -332,28 +384,28 @@ export function LeafletResourceMap({
         bounds.extend(position)
         actions.set(resource.id, {
           position,
-          openInfo: () => {
+          showInfo: () => {
             marker.openPopup()
-            notifyClick()
           },
+          marker,
+          category: resource.primary_category,
         })
       }
 
       if (cancelled) return
       if (exactMarkers.length >= 10 && clusterAvailable) {
         const group = (
-          L as unknown as {
-            markerClusterGroup: (
-              options?: object
-            ) => L.LayerGroup & { addLayers: (m: L.Layer[]) => void }
-          }
+          L as unknown as { markerClusterGroup: (options?: object) => ClusterGroup }
         ).markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 50 })
         group.addLayers(exactMarkers)
         group.addTo(layer)
+        clusterGroupRef.current = group
       } else {
         exactMarkers.forEach((marker) => marker.addTo(layer))
       }
       overlayActionsRef.current = actions
+      highlightedIdRef.current = selectedResourceIdRef.current
+      const focusPending = pendingFocusRef.current !== null && actions.has(pendingFocusRef.current)
 
       if (
         bounds.isValid() &&
@@ -365,8 +417,16 @@ export function LeafletResourceMap({
         })
       ) {
         suppressViewportSyncRef.current = true
-        map.fitBounds(bounds, { padding: FIT_PADDING, maxZoom: MAX_FIT_ZOOM })
+        // Settle the frame at once when a "show on map" request is waiting to pan from it.
+        map.fitBounds(bounds, {
+          padding: FIT_PADDING,
+          maxZoom: MAX_FIT_ZOOM,
+          animate: !focusPending,
+        })
       }
+      // A request for a resource with no pin or area here cannot be shown; drop it.
+      if (focusPending) showPendingFocus()
+      else pendingFocusRef.current = null
     })()
 
     return () => {
@@ -383,10 +443,23 @@ export function LeafletResourceMap({
     viewportSouth,
     viewportEast,
     viewportWest,
-    selectedResourceId,
     isLoading,
     fitToResources,
   ])
+
+  // Highlight the selected pin in place. Redrawing every pin here used to wipe the
+  // pin positions just before the map tried to pan to the selection.
+  useEffect(() => {
+    selectedResourceIdRef.current = selectedResourceId ?? null
+    const previous = highlightedIdRef.current
+    if (previous === (selectedResourceId ?? null)) return
+    for (const id of [previous, selectedResourceId]) {
+      const action = id ? overlayActionsRef.current.get(id) : undefined
+      if (action?.marker && action.category)
+        action.marker.setIcon(categoryIcon(action.category, id === selectedResourceId))
+    }
+    highlightedIdRef.current = selectedResourceId ?? null
+  }, [selectedResourceId])
 
   // The visitor's location (blue dot).
   useEffect(() => {
@@ -423,15 +496,14 @@ export function LeafletResourceMap({
     }).addTo(map)
   }, [userLatitude, userLongitude, validUserLocation, radiusMiles, isLoading])
 
-  // Open the selected resource.
+  // Show a resource the list asked for (Map button), now or once its pin is drawn.
+  const focusResourceId = focusRequest?.resourceId ?? null
+  const focusRequestId = focusRequest?.requestId ?? null
   useEffect(() => {
-    const map = mapInstanceRef.current
-    if (!selectedResourceId || !map) return
-    const action = overlayActionsRef.current.get(selectedResourceId)
-    if (!action) return
-    action.openInfo()
-    map.panTo(action.position)
-  }, [selectedResourceId, resources])
+    if (!focusResourceId) return
+    pendingFocusRef.current = focusResourceId
+    showPendingFocus()
+  }, [focusResourceId, focusRequestId])
 
   // Zoom to the chosen search radius.
   useEffect(() => {

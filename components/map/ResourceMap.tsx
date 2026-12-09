@@ -5,7 +5,7 @@ import { Box, CircularProgress } from '@mui/material'
 import { useMapProvider } from './MapProviderContext'
 import type { ResourceMapProps } from './resource-map-shared'
 
-export type { ResourceMapProps, ResourceMapResource } from './resource-map-shared'
+export type { MapFocusRequest, ResourceMapProps, ResourceMapResource } from './resource-map-shared'
 export { buildInfoContent } from './resource-map-shared'
 
 function MapLoading() {

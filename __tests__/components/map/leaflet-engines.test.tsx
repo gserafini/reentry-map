@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
+import L from 'leaflet'
 import { LeafletResourceMap } from '@/components/map/leaflet/LeafletResourceMap'
 import { LeafletSingleResourceMap } from '@/components/map/leaflet/LeafletSingleResourceMap'
 import type { Resource } from '@/lib/types/database'
@@ -123,5 +124,99 @@ describe('local map framing', () => {
     )
     await waitFor(() => expect(container.querySelectorAll('.leaflet-marker-icon')).toHaveLength(1))
     expect(container.querySelectorAll('.leaflet-overlay-pane path')).toHaveLength(0)
+  })
+})
+
+describe('showing a listed resource on the map (Map button)', () => {
+  const near = { latitude: 37.09, longitude: -84.6 }
+  const two = [physical('a', 37.09, -84.6), physical('b', 37.3, -84.3)]
+  const popupText = (container: HTMLElement) =>
+    container.querySelector('.leaflet-popup-content')?.textContent ?? ''
+
+  beforeEach(() => {
+    // jsdom has no layout; give the map a real size so panning and clustering behave.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('pans to the resource and opens it without reporting a map click', async () => {
+    const onResourceClick = vi.fn()
+    const panTo = vi.spyOn(L.Map.prototype, 'panTo')
+    const props = { userLocation: near, radiusMiles: 5, onResourceClick, height: '400px' }
+    const { container, rerender } = render(
+      <LeafletResourceMap resources={two as never} {...props} />
+    )
+    await waitFor(() => expect(container.querySelectorAll('.leaflet-marker-icon')).toHaveLength(2))
+    panTo.mockClear()
+
+    rerender(
+      <LeafletResourceMap
+        resources={two as never}
+        {...props}
+        selectedResourceId="b"
+        focusRequest={{ resourceId: 'b', requestId: 1 }}
+      />
+    )
+    await waitFor(() => expect(popupText(container)).toContain('Place b'))
+    expect(panTo).toHaveBeenCalledWith([37.3, -84.3])
+    expect(onResourceClick).not.toHaveBeenCalled()
+  })
+
+  it('keeps the pins in place when the selection changes', async () => {
+    const { container, rerender } = render(
+      <LeafletResourceMap resources={two as never} userLocation={near} radiusMiles={5} />
+    )
+    await waitFor(() => expect(container.querySelectorAll('.leaflet-marker-icon')).toHaveLength(2))
+    const pin = container.querySelector('.leaflet-marker-icon[title="Place a"]')
+    rerender(
+      <LeafletResourceMap
+        resources={two as never}
+        userLocation={near}
+        radiusMiles={5}
+        selectedResourceId="b"
+      />
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(pin?.isConnected).toBe(true)
+  })
+
+  it('shows the same resource again on a repeat request', async () => {
+    const props = { userLocation: near, radiusMiles: 5, selectedResourceId: 'b' }
+    const { container, rerender } = render(
+      <LeafletResourceMap
+        resources={two as never}
+        {...props}
+        focusRequest={{ resourceId: 'b', requestId: 1 }}
+      />
+    )
+    await waitFor(() => expect(popupText(container)).toContain('Place b'))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await waitFor(() => expect(popupText(container)).toBe(''))
+
+    rerender(
+      <LeafletResourceMap
+        resources={two as never}
+        {...props}
+        focusRequest={{ resourceId: 'b', requestId: 2 }}
+      />
+    )
+    await waitFor(() => expect(popupText(container)).toContain('Place b'))
+  })
+
+  it('opens a clustered resource from the list', async () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      physical(`m${i}`, 37.09 + i * 0.0004, -84.6 + i * 0.0004)
+    )
+    const { container } = render(
+      <LeafletResourceMap
+        resources={many as never}
+        userLocation={near}
+        radiusMiles={100}
+        selectedResourceId="m7"
+        focusRequest={{ resourceId: 'm7', requestId: 1 }}
+      />
+    )
+    await waitFor(() => expect(popupText(container)).toContain('Place m7'), { timeout: 3000 })
   })
 })

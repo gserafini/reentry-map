@@ -30,7 +30,11 @@ import {
 
 interface OverlayAction {
   position: { lat: number; lng: number }
-  openInfo: () => void
+  /** Opens the info window without reporting a click (the list asked to show it). */
+  showInfo: () => void
+  /** Exact pins only; service areas have none. */
+  marker?: google.maps.marker.AdvancedMarkerElement
+  category?: string
 }
 
 function geoJsonToPolygonPaths(geometry: CountyFeature['geometry']): google.maps.LatLngLiteral[][] {
@@ -87,6 +91,7 @@ export function GoogleResourceMap({
   radiusMiles,
   viewportBounds,
   selectedResourceId,
+  focusRequest,
   onResourceClick,
   onViewportBoundsChange,
   height = '500px',
@@ -109,6 +114,9 @@ export function GoogleResourceMap({
   const onViewportBoundsChangeRef = useRef(onViewportBoundsChange)
   const lastFramingResourcesRef = useRef<ResourceMapResource[] | null>(null)
   const lastFramingScopeRef = useRef<string | null>(null)
+  const selectedResourceIdRef = useRef<string | null>(selectedResourceId ?? null)
+  const highlightedIdRef = useRef<string | null>(null)
+  const pendingFocusRef = useRef<string | null>(null)
 
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -140,6 +148,17 @@ export function GoogleResourceMap({
   useEffect(() => {
     onResourceClickRef.current = onResourceClick
   }, [onResourceClick])
+
+  /** Carry out a pending "show on map" request once its pin or area is drawn. */
+  const showPendingFocus = () => {
+    const map = mapInstanceRef.current
+    const id = pendingFocusRef.current
+    const action = id ? overlayActionsRef.current.get(id) : undefined
+    if (!map || !action) return
+    pendingFocusRef.current = null
+    action.showInfo()
+    map.panTo(action.position)
+  }
 
   useEffect(() => {
     onViewportBoundsChangeRef.current = onViewportBoundsChange
@@ -441,12 +460,15 @@ export function GoogleResourceMap({
           if (!Number.isFinite(distance)) distance = null
         }
 
-        const openResourceInfo = (anchor?: google.maps.marker.AdvancedMarkerElement) => {
+        const showResourceInfo = (anchor?: google.maps.marker.AdvancedMarkerElement) =>
           openInfoWindow(
             position,
             buildInfoContent(resource, distance, approximateLocation?.label || null),
-            anchor
+            // A clustered pin is off the map; open at its position instead.
+            anchor?.map ? anchor : undefined
           )
+        const openResourceInfo = (anchor?: google.maps.marker.AdvancedMarkerElement) => {
+          showResourceInfo(anchor)
           if (onResourceClickRef.current) {
             onResourceClickRef.current(resource.id)
           }
@@ -488,7 +510,7 @@ export function GoogleResourceMap({
 
               overlayActions.set(resource.id, {
                 position,
-                openInfo: () => openResourceInfo(),
+                showInfo: () => showResourceInfo(),
               })
               return
             }
@@ -510,7 +532,7 @@ export function GoogleResourceMap({
           approximateCircles.push(circle)
           overlayActions.set(resource.id, {
             position,
-            openInfo: () => openResourceInfo(),
+            showInfo: () => showResourceInfo(),
           })
           extendBoundsForCircle(bounds, position, approximateLocation.radiusMeters)
           return
@@ -520,7 +542,7 @@ export function GoogleResourceMap({
           resource.primary_category as ResourceCategory,
           {
             size: 40,
-            selected: selectedResourceId === resource.id,
+            selected: selectedResourceIdRef.current === resource.id,
           }
         )
 
@@ -535,7 +557,9 @@ export function GoogleResourceMap({
         exactMarkers.push(marker)
         overlayActions.set(resource.id, {
           position,
-          openInfo: () => openResourceInfo(marker),
+          showInfo: () => showResourceInfo(marker),
+          marker,
+          category: resource.primary_category,
         })
         bounds.extend(position)
       })
@@ -557,6 +581,7 @@ export function GoogleResourceMap({
       approximateCirclesRef.current = approximateCircles
       approximatePolygonsRef.current = approximatePolygons
       overlayActionsRef.current = overlayActions
+      highlightedIdRef.current = selectedResourceIdRef.current
 
       if (exactMarkers.length >= 10) {
         clustererRef.current = new MarkerClusterer({
@@ -585,17 +610,20 @@ export function GoogleResourceMap({
           left: 50,
         })
 
-        const listener = google.maps.event.addListenerOnce(map, 'bounds_changed', () => {
+        google.maps.event.addListenerOnce(map, 'bounds_changed', () => {
           const zoom = map.getZoom()
           if (zoom && zoom > 15) {
             suppressViewportSyncRef.current = true
             map.setZoom(15)
           }
         })
+      }
 
-        return () => {
-          google.maps.event.removeListener(listener)
-        }
+      // A request for a resource with no pin or area here cannot be shown; drop it.
+      if (pendingFocusRef.current && overlayActions.has(pendingFocusRef.current)) {
+        showPendingFocus()
+      } else {
+        pendingFocusRef.current = null
       }
     })()
 
@@ -613,10 +641,26 @@ export function GoogleResourceMap({
     viewportSouth,
     viewportEast,
     viewportWest,
-    selectedResourceId,
     isLoading,
     fitToResources,
   ])
+
+  // Highlight the selected pin in place. Redrawing every pin here used to wipe the
+  // pin positions just before the map tried to pan to the selection.
+  useEffect(() => {
+    selectedResourceIdRef.current = selectedResourceId ?? null
+    const previous = highlightedIdRef.current
+    if (previous === (selectedResourceId ?? null)) return
+    for (const id of [previous, selectedResourceId]) {
+      const action = id ? overlayActionsRef.current.get(id) : undefined
+      if (action?.marker && action.category)
+        action.marker.content = createCategoryMarkerElement(action.category as ResourceCategory, {
+          size: 40,
+          selected: id === selectedResourceId,
+        })
+    }
+    highlightedIdRef.current = selectedResourceId ?? null
+  }, [selectedResourceId])
 
   // Create user location marker (blue dot)
   useEffect(() => {
@@ -694,16 +738,14 @@ export function GoogleResourceMap({
     })
   }, [userLatitude, userLongitude, validUserLocation, radiusMiles, isLoading])
 
-  // Open info window for selected resource
+  // Show a resource the list asked for (Map button), now or once its pin is drawn.
+  const focusResourceId = focusRequest?.resourceId ?? null
+  const focusRequestId = focusRequest?.requestId ?? null
   useEffect(() => {
-    if (!selectedResourceId || !mapInstanceRef.current || !infoWindowRef.current) return
-
-    const overlayAction = overlayActionsRef.current.get(selectedResourceId)
-    if (!overlayAction) return
-
-    overlayAction.openInfo()
-    mapInstanceRef.current.panTo(overlayAction.position)
-  }, [selectedResourceId, resources])
+    if (!focusResourceId) return
+    pendingFocusRef.current = focusResourceId
+    showPendingFocus()
+  }, [focusResourceId, focusRequestId])
 
   // Adjust zoom based on radius changes (smooth zoom)
   useEffect(() => {

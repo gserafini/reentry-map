@@ -372,4 +372,49 @@ describe('ResourceMap', () => {
     )
     expect(global.google.maps.Circle).toHaveBeenCalledTimes(circleCountBeforeZoom)
   })
+
+  it('shows a listed resource on the map without redrawing the pins or reporting a click', async () => {
+    const second = {
+      ...mockResources[0],
+      id: '2',
+      name: 'Test Resource 2',
+      latitude: 37.9,
+      longitude: -122.1,
+    }
+    const resources = [...mockResources, second]
+    const onResourceClick = vi.fn()
+    const props = {
+      resources,
+      userLocation: { latitude: 37.8044, longitude: -122.2712 },
+      radiusMiles: 10,
+      onResourceClick,
+    }
+    const { rerender } = render(<ResourceMap {...props} />)
+    await waitFor(() =>
+      expect(global.google.maps.marker.AdvancedMarkerElement).toHaveBeenCalledTimes(3)
+    )
+    panTo.mockClear()
+
+    rerender(
+      <ResourceMap
+        {...props}
+        selectedResourceId="2"
+        focusRequest={{ resourceId: '2', requestId: 1 }}
+      />
+    )
+    await waitFor(() => expect(panTo).toHaveBeenCalledWith({ lat: 37.9, lng: -122.1 }))
+    // Two resource pins plus the visitor's blue dot, created once.
+    expect(global.google.maps.marker.AdvancedMarkerElement).toHaveBeenCalledTimes(3)
+    expect(onResourceClick).not.toHaveBeenCalled()
+
+    panTo.mockClear()
+    rerender(
+      <ResourceMap
+        {...props}
+        selectedResourceId="2"
+        focusRequest={{ resourceId: '2', requestId: 2 }}
+      />
+    )
+    await waitFor(() => expect(panTo).toHaveBeenCalledWith({ lat: 37.9, lng: -122.1 }))
+  })
 })

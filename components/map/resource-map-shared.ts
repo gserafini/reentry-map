@@ -33,6 +33,12 @@ export interface ResourceMapResource extends ResourceMapApproximateFields {
   state: string | null
 }
 
+/** One "show this resource on the map" request; bump requestId to repeat it. */
+export interface MapFocusRequest {
+  resourceId: string
+  requestId: number
+}
+
 export interface CountyFeature {
   properties: {
     state_code: string
@@ -68,9 +74,18 @@ export interface ResourceMapProps {
   viewportBounds?: MapViewportBounds | null
 
   /**
-   * Selected resource ID (to highlight/open)
+   * Selected resource ID: its pin is highlighted. Selecting does not move the map;
+   * use focusRequest for that.
    */
   selectedResourceId?: string | null
+
+  /**
+   * "Show this resource on the map" (a list card's Map button): pan to it, zooming
+   * into its cluster when needed, and open its popup. Each new requestId shows it
+   * again, even for the same resource. A request made before the pins are drawn
+   * is carried out once they are.
+   */
+  focusRequest?: MapFocusRequest | null
 
   /**
    * Callback when resource marker is clicked
