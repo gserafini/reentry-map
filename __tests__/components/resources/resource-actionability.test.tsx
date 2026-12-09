@@ -106,7 +106,8 @@ describe('Resource actionability and honest evidence', () => {
     )
     const json = container.querySelector('script[type="application/ld+json"]')!.textContent!
     expect(json).not.toContain('</script>')
-    expect(JSON.parse(json).description).toBe('</script><script>alert(1)</script>')
+    // The listing's JSON-LD is [listing, WebPage] since I059.
+    expect(JSON.parse(json)[0].description).toBe('</script><script>alert(1)</script>')
   })
 
   it('identifies unconfirmed coverage for a nonphysical local service', () => {

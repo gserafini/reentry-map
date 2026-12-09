@@ -234,6 +234,11 @@ export async function generateMetadata({ params }: ResourcePageProps): Promise<M
     },
     alternates: {
       canonical: `https://reentrymap.org${generateResourceUrl(resource)}`,
+      // Small machine-readable versions for AI agents and other programs (I059).
+      types: {
+        'application/json': `https://reentrymap.org/data/listings/${resource.id}.json`,
+        'text/markdown': `https://reentrymap.org/data/listings/${resource.id}.md`,
+      },
     },
   }
 }

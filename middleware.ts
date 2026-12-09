@@ -25,6 +25,9 @@ const RATE_LIMITS: Record<string, { limit: number; windowMs: number }> = {
   '/api/location/ip': { limit: 30, windowMs: 60 * 1000 },
   '/api/analytics/health': { limit: 10, windowMs: 60 * 1000 },
 
+  // Machine-readable listings and search for AI agents (I059): generous but bounded
+  '/data/': { limit: 60, windowMs: 60 * 1000 },
+
   // General API - generous but bounded
   '/api/': { limit: 60, windowMs: 60 * 1000 }, // 60 per min default
 }

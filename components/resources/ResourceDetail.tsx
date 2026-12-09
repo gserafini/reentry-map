@@ -50,7 +50,7 @@ import {
 } from '@/lib/utils/urls'
 import { recordSearchContact } from '@/lib/analytics/search-journey'
 import { analytics } from '@/lib/analytics/queue'
-import { buildResourceSchema } from '@/lib/seo/resource-schema'
+import { buildListingPageSchema } from '@/lib/seo/resource-schema'
 import { serializeJsonLd } from '@/lib/utils/structured-data'
 import { safeHttpUrl } from '@/lib/utils/safe-url'
 import {
@@ -347,7 +347,7 @@ export function ResourceDetail({ resource, serviceAreaMap = null }: ResourceDeta
     <Box component="article">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildResourceSchema(resource)) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildListingPageSchema(resource)) }}
       />
 
       <Box

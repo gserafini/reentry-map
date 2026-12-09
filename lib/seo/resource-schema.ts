@@ -4,6 +4,7 @@ import {
   getResourceServiceArea,
   hasPlausibleStreetAddress,
 } from '@/lib/utils/resource-location'
+import { buildPublicListing, simpleOpeningHours } from '@/lib/public-data/listing'
 
 const BASE_URL = 'https://reentrymap.org'
 
@@ -109,8 +110,44 @@ export function buildResourceSchema(resource: Resource): ResourceSchema {
       worstRating: 1,
     }
   }
-  // Human-authored hours remain visible on the listing; do not infer a typed schedule.
+  // Human-authored hours remain visible on the listing. A typed schedule is added only when every
+  // day is a plain range or "Closed" (simpleOpeningHours); anything else is never guessed.
+  const openingHours = simpleOpeningHours(resource.hours)
+  if (openingHours) base.openingHoursSpecification = openingHours
   return base
+}
+
+/**
+ * The listing page's structured data for search engines and AI agents (I059): the listing itself
+ * with a stable @id and its languages, plus the WebPage that describes it, with the date the listing
+ * was last reviewed. Confidential and other non-physical listings never get an address or map point.
+ */
+export function buildListingPageSchema(
+  resource: Resource
+): [ResourceSchema, Record<string, unknown>] {
+  const listing = buildPublicListing(resource)
+  const entity: ResourceSchema = {
+    ...buildResourceSchema(resource),
+    '@id': `${listing.url}#listing`,
+  }
+  if (listing.languages.length) {
+    if (entity.provider && typeof entity.provider === 'object') {
+      entity.provider = { ...(entity.provider as object), knowsLanguage: listing.languages }
+    } else {
+      entity.knowsLanguage = listing.languages
+    }
+  }
+  const page: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    '@id': listing.url,
+    url: listing.url,
+    name: listing.name,
+    mainEntity: { '@id': `${listing.url}#listing` },
+    isPartOf: { '@id': `${BASE_URL}/#website` },
+    ...(listing.lastReviewed ? { lastReviewed: listing.lastReviewed } : {}),
+  }
+  return [entity, page]
 }
 
 export function buildSiteIdentitySchema(): Array<Record<string, unknown>> {
