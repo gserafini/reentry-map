@@ -93,8 +93,10 @@ export async function submitSuggestion(suggestion: ResourceSuggestionInsert) {
       status: 'pending',
     }
     if (insertData.service_area) insertData.service_area = JSON.stringify(insertData.service_area)
+    // Hand hours to the driver as JSON once. Pre-stringifying them let the driver encode
+    // the string again, storing "\"Tue 10-1\"" in the jsonb column.
     if (insertData.hours) {
-      insertData.hours = JSON.stringify(insertData.hours)
+      insertData.hours = sql.json(insertData.hours as Parameters<typeof sql.json>[0])
     }
     const rows = await sql<ResourceSuggestionRow[]>`
       INSERT INTO resource_suggestions ${sql(insertData)}
