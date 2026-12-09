@@ -12,7 +12,7 @@ import {
   OUTPUT_DIR,
 } from './env'
 
-export type CheckStatus = 'pass' | 'fail' | 'skip'
+export type CheckStatus = 'pass' | 'fail' | 'skip' | 'known'
 export interface CheckRecord {
   journey: string
   test: string
@@ -97,7 +97,8 @@ export class Journey {
       actual,
     })
   }
-  skip(name: string, reason: string, url?: string) {
+  /** A skip-status record. `reason` is usually text; information-only values (e.g. a grade) go here too. */
+  skip(name: string, reason: unknown, url?: string) {
     this.records.push({
       journey: this.journeyId,
       test: this.info.title,

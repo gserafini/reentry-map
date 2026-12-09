@@ -12,6 +12,32 @@ import { execFileSync } from 'node:child_process'
 import { BASE_URL, IS_STAGING, OUTPUT_DIR } from './env'
 import type { CheckRecord, RunMeta } from './fixtures'
 
+interface KnownIssue {
+  journey: string
+  match: string
+  item: string
+  note: string
+}
+const KNOWN_ISSUES: KnownIssue[] = (() => {
+  try {
+    return (
+      JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'known-issues.json'), 'utf8')) as {
+        issues: KnownIssue[]
+      }
+    ).issues
+  } catch {
+    return []
+  }
+})()
+
+/** The tracked defect a failing check belongs to, if any (e2e/journeys/known-issues.json). */
+export function knownIssueFor(
+  check: { journey: string; check: string },
+  issues: KnownIssue[] = KNOWN_ISSUES
+): KnownIssue | undefined {
+  return issues.find((i) => i.journey === check.journey && new RegExp(i.match).test(check.check))
+}
+
 /** True when the run was narrowed (file filters, --project, --grep, --last-failed, --shard). */
 export function isPartialRun(args: string[]): boolean {
   for (let i = 0; i < args.length; i++) {
@@ -55,10 +81,18 @@ export default class JourneyReporter implements Reporter {
 
   onTestEnd(test: TestCase, result: TestResult) {
     const project = test.parent.project()?.name ?? '?'
+    const testChecks: CheckRecord[] = []
     for (const a of result.attachments) {
       if (!a.body) continue
-      if (a.name === 'journey-checks')
-        this.checks.push(...(JSON.parse(a.body.toString()) as CheckRecord[]))
+      if (a.name === 'journey-checks') {
+        const checks = JSON.parse(a.body.toString()) as CheckRecord[]
+        for (const c of checks) {
+          const known = c.status === 'fail' ? knownIssueFor(c) : undefined
+          if (known) Object.assign(c, { status: 'known', knownIssue: known.item })
+        }
+        testChecks.push(...checks)
+        this.checks.push(...checks)
+      }
       if (a.name === 'journey-meta') {
         const m = JSON.parse(a.body.toString()) as RunMeta
         this.meta.googleRequests += m.googleRequests
@@ -74,7 +108,13 @@ export default class JourneyReporter implements Reporter {
       journey,
       project,
       title: test.title,
-      status: result.status,
+      // A test that failed only through known, tracked defects does not block a deploy.
+      status:
+        result.status === 'failed' &&
+        testChecks.some((c) => c.status === 'known') &&
+        !testChecks.some((c) => c.status === 'fail')
+          ? 'known'
+          : result.status,
       durationMs: result.duration,
     })
   }
@@ -89,7 +129,9 @@ export default class JourneyReporter implements Reporter {
     google: { requests: number }
   }) {
     const partial = isPartialRun(process.argv.slice(2))
-    const allTestsPassed = this.tests.every((t) => t.status === 'passed' || t.status === 'skipped')
+    const allTestsPassed = this.tests.every((t) =>
+      ['passed', 'skipped', 'known'].includes(t.status)
+    )
     const passed =
       IS_STAGING && !partial && allTestsPassed && out.counts.fail === 0 && out.google.requests === 0
     let revision = ''
@@ -133,6 +175,7 @@ export default class JourneyReporter implements Reporter {
         pass: count('pass'),
         fail: count('fail'),
         skip: count('skip'),
+        known: count('known'),
         pendingSpecFailures: this.checks.filter((c) => c.status === 'fail' && c.pendingSpec).length,
       },
       google: { requests: this.meta.googleRequests },

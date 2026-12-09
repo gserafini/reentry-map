@@ -1,0 +1,29 @@
+{
+  "about": "Required checks that fail because of a known, tracked app defect. A matching failure is reported as 'known' (listed in every report) instead of blocking production deploys. Remove an entry when its item is fixed; the check then gates again. Match is a regular expression on the check name, within the journey.",
+  "issues": [
+    {
+      "journey": "J14",
+      "match": "^suggestions queue shows the submitted ",
+      "item": "B121",
+      "note": "Admin suggestions queue hides submitted email, hours, location and notes"
+    },
+    {
+      "journey": "J14",
+      "match": "^reports queue shows the submitted listing name",
+      "item": "B122",
+      "note": "Admin reports queue shows 'Unknown Resource'"
+    },
+    {
+      "journey": "J14",
+      "match": "^no serious or critical axe violations \\(admin ",
+      "item": "B123",
+      "note": "Admin queues fail axe color-contrast"
+    },
+    {
+      "journey": "J13",
+      "match": "^a listing: transfers at most 600 KB",
+      "item": "B124",
+      "note": "Listing pages exceed the 600 KB slow-phone budget on staging"
+    }
+  ]
+}

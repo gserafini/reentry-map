@@ -15,3 +15,11 @@ export const OSM_TILE_CAP = 200
 export const GOOGLE_MAPS_PATTERN =
   /^https?:\/\/(maps\.googleapis\.com|maps\.gstatic\.com|places\.googleapis\.com)\//i
 export const OSM_TILE_PATTERN = /^https?:\/\/[a-z]?\.?tile\.openstreetmap\.org\//i
+
+/** Identifies this run in everything the writing journeys create ("QA journey <run id> ..."). */
+export const RUN_ID = process.env.JOURNEY_RUN_ID || `manual${Date.now()}`
+export const TEST_ACCOUNTS = {
+  visitor: 'testuser@example.com',
+  admin: 'admin@example.com',
+} as const
+export const DB_NAME = process.env.JOURNEY_DB || 'reentry_map_staging'
