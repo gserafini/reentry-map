@@ -98,6 +98,17 @@ describe('Resource actionability and honest evidence', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows the languages a listing offers, and nothing when none are recorded (P5)', () => {
+    const { unmount } = render(
+      <ResourceDetail resource={{ ...resource, languages: ['English', 'Spanish'] } as Resource} />
+    )
+    expect(screen.getByText('Languages')).toBeInTheDocument()
+    expect(screen.getByText('English, Spanish')).toBeInTheDocument()
+    unmount()
+    render(<ResourceDetail resource={{ ...resource, languages: null } as unknown as Resource} />)
+    expect(screen.queryByText('Languages')).toBeNull()
+  })
+
   it('keeps resource text inside JSON-LD when it contains script markup', () => {
     const { container } = render(
       <ResourceDetail

@@ -233,6 +233,16 @@ export function ResourceDetail({ resource, serviceAreaMap = null }: ResourceDeta
     : []
   const fees = resource.fees?.trim()
   const recordRestrictions = resource.record_restrictions?.trim()
+  // Recorded languages were never shown (found by the I058 Spanish-speaker agent trial).
+  const languages = (
+    Array.isArray((resource as { languages?: unknown }).languages)
+      ? ((resource as { languages?: unknown[] }).languages as unknown[])
+      : []
+  )
+    .filter(
+      (language): language is string => typeof language === 'string' && language.trim() !== ''
+    )
+    .map((language) => language.trim())
   const requiredDocuments = Array.isArray(resource.required_documents)
     ? resource.required_documents
         .filter(
@@ -706,6 +716,17 @@ export function ResourceDetail({ resource, serviceAreaMap = null }: ResourceDeta
                     'Eligibility details have not been provided. Contact the organization to check.'}
                 </Typography>
               </Box>
+
+              {languages.length > 0 && (
+                <Box>
+                  <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                    Languages
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {languages.join(', ')}
+                  </Typography>
+                </Box>
+              )}
 
               {/* Only source-backed restrictions; silence is not a promise either way (B085). */}
               {recordRestrictions && (
