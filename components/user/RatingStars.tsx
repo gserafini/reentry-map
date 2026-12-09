@@ -145,7 +145,8 @@ export function RatingStars({
               onChange={handleRatingChange}
               onChangeActive={(_event, newHover) => {
                 if (!readOnly) {
-                  setHoverRating(newHover)
+                  // MUI reports -1 when the pointer leaves; that means "no hover".
+                  setHoverRating(newHover > 0 ? newHover : null)
                 }
               }}
               disabled={loading || readOnly}

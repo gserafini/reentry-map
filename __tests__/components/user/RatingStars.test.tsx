@@ -342,6 +342,9 @@ describe('RatingStars click after hover (found by journey J9)', () => {
         })
       )
     )
+    // Moving the pointer away (MUI reports hover -1) shows the saved rating again.
+    fireEvent.mouseLeave(root)
+    expect(await screen.findByText(/Your rating: 4 stars/)).toBeInTheDocument()
     rect.mockRestore()
   })
 })
