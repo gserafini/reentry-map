@@ -142,13 +142,13 @@ describe('showing a listed resource on the map (Map button)', () => {
 
   it('pans to the resource and opens it without reporting a map click', async () => {
     const onResourceClick = vi.fn()
-    const panTo = vi.spyOn(L.Map.prototype, 'panTo')
+    const setView = vi.spyOn(L.Map.prototype, 'setView')
     const props = { userLocation: near, radiusMiles: 5, onResourceClick, height: '400px' }
     const { container, rerender } = render(
       <LeafletResourceMap resources={two as never} {...props} />
     )
     await waitFor(() => expect(container.querySelectorAll('.leaflet-marker-icon')).toHaveLength(2))
-    panTo.mockClear()
+    setView.mockClear()
 
     rerender(
       <LeafletResourceMap
@@ -159,7 +159,8 @@ describe('showing a listed resource on the map (Map button)', () => {
       />
     )
     await waitFor(() => expect(popupText(container)).toContain('Place b'))
-    expect(panTo).toHaveBeenCalledWith([37.3, -84.3])
+    // Centered on the pin at the visitor's own zoom.
+    expect(setView).toHaveBeenCalledWith([37.3, -84.3], expect.any(Number))
     expect(onResourceClick).not.toHaveBeenCalled()
   })
 
@@ -204,10 +205,12 @@ describe('showing a listed resource on the map (Map button)', () => {
     await waitFor(() => expect(popupText(container)).toContain('Place b'))
   })
 
-  it('opens a clustered resource from the list', async () => {
+  it('opens a clustered resource at neighborhood zoom, not street level', async () => {
+    // Pins ~40 m apart stay clustered at zoom 15, so the cluster is spread out (spiderfied).
     const many = Array.from({ length: 12 }, (_, i) =>
       physical(`m${i}`, 37.09 + i * 0.0004, -84.6 + i * 0.0004)
     )
+    const setView = vi.spyOn(L.Map.prototype, 'setView')
     const { container } = render(
       <LeafletResourceMap
         resources={many as never}
@@ -218,5 +221,7 @@ describe('showing a listed resource on the map (Map button)', () => {
       />
     )
     await waitFor(() => expect(popupText(container)).toContain('Place m7'), { timeout: 3000 })
+    const zooms = setView.mock.calls.map((call) => call[1]).filter((z) => typeof z === 'number')
+    expect(Math.max(...zooms)).toBe(15)
   })
 })

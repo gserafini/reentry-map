@@ -33,6 +33,8 @@ import {
 const MARKER_SIZE = 40
 const FIT_PADDING: L.PointExpression = [50, 50]
 const MAX_FIT_ZOOM = 15
+/** Zoom for showing a pin that is hidden in a cluster: a neighborhood, not street level. */
+const FOCUS_ZOOM = 15
 
 interface OverlayAction {
   position: L.LatLngTuple
@@ -46,7 +48,15 @@ interface OverlayAction {
 type ClusterGroup = L.LayerGroup & {
   addLayers: (layers: L.Layer[]) => void
   hasLayer: (layer: L.Layer) => boolean
-  zoomToShowLayer: (layer: L.Marker, callback: () => void) => void
+  getVisibleParent: (marker: L.Marker) => (L.Layer & { spiderfy?: () => void }) | null
+  /** markercluster's own state; its zoomToShowLayer reads it the same way. */
+  _inZoomAnimation?: number
+}
+
+/** True when the pin is folded into a cluster bubble at this zoom (markercluster tree). */
+function isClusteredAt(marker: L.Marker, zoom: number): boolean {
+  const parent = (marker as unknown as { __parent?: { _zoom?: number } }).__parent
+  return typeof parent?._zoom === 'number' && parent._zoom >= Math.round(zoom)
 }
 
 /** leaflet.markercluster extends the global L, so expose it before loading the plugin. */
@@ -150,24 +160,39 @@ export function LeafletResourceMap({
     if (focusMoveEndRef.current) map.off('moveend', focusMoveEndRef.current)
     focusMoveEndRef.current = null
 
-    const cluster = clusterGroupRef.current
-    if (action.marker && cluster?.hasLayer(action.marker)) {
-      // markercluster pans to an off-screen pin, or zooms into the cluster that hides it.
-      const moves = !(map.hasLayer(action.marker) && map.getBounds().contains(action.position))
-      if (moves) suppressViewportSyncRef.current = true
-      cluster.zoomToShowLayer(action.marker, () => {
-        if (moves) suppressViewportSyncRef.current = false
+    const marker = action.marker
+    const cluster =
+      marker && clusterGroupRef.current?.hasLayer(marker) ? clusterGroupRef.current : null
+    // Keep the visitor's zoom unless the pin is folded into a cluster bubble.
+    const zoom =
+      cluster && marker && isClusteredAt(marker, map.getZoom())
+        ? Math.max(map.getZoom(), FOCUS_ZOOM)
+        : map.getZoom()
+    // Pins that share a building stay clustered at any zoom: spread them out instead
+    // of zooming to street level (markercluster's zoomToShowLayer does the latter).
+    const reveal = () => {
+      if (!cluster || !marker || map.hasLayer(marker)) return action.showInfo()
+      if (cluster._inZoomAnimation) {
+        cluster.once('animationend', reveal)
+        return
+      }
+      const parent = cluster.getVisibleParent(marker)
+      if (parent && parent !== marker && parent.spiderfy) {
+        cluster.once('spiderfied', action.showInfo)
+        parent.spiderfy()
+      } else {
         action.showInfo()
-      })
-      return
+      }
     }
     const onMoveEnd = () => {
       focusMoveEndRef.current = null
-      action.showInfo()
+      reveal()
     }
     focusMoveEndRef.current = onMoveEnd
     map.once('moveend', onMoveEnd)
-    map.panTo(action.position)
+    // A zoom here is ours, not the visitor's: no "Search this map area" for it.
+    if (zoom !== map.getZoom()) suppressViewportSyncRef.current = true
+    map.setView(action.position, zoom)
   }
 
   useEffect(() => {

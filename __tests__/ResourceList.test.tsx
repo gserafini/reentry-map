@@ -49,4 +49,21 @@ describe('ResourceList', () => {
     )
     expect(screen.getByTestId('resource-list')).toBeInTheDocument()
   })
+
+  it('offers a Map button only for resources the map can show', () => {
+    render(
+      <LocationProvider>
+        <ResourceList
+          resources={[
+            { id: 'pinned', name: 'Pinned place' },
+            { id: 'statewide', name: 'Statewide line' },
+          ]}
+          onResourceSelect={vi.fn()}
+          canShowOnMap={(id) => id === 'pinned'}
+        />
+      </LocationProvider>
+    )
+    expect(screen.getByRole('button', { name: 'Show Pinned place on map' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show Statewide line on map' })).toBeNull()
+  })
 })

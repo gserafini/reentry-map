@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import NextLink from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
@@ -26,6 +26,7 @@ import {
 import { ResourceList } from '@/components/resources/ResourceList'
 import { ResourceMap } from '@/components/map'
 import type { MapFocusRequest } from '@/components/map/ResourceMap'
+import { isWideAreaResource } from '@/components/map/resource-map-shared'
 import { CategoryFilter } from './CategoryFilter'
 import { DistanceFilter } from './DistanceFilter'
 import { SortDropdown } from './SortDropdown'
@@ -67,6 +68,7 @@ export function ResultsExplorer({
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null)
   const [mapFocus, setMapFocus] = useState<MapFocusRequest | null>(null)
+  const mapPanelRef = useRef<HTMLDivElement>(null)
   const [pendingBounds, setPendingBounds] = useState<MapViewportBounds | null>(null)
   const categories = getSelectedCategories(params, pathname)
   const tags = [
@@ -122,6 +124,21 @@ export function ResultsExplorer({
     )
   }
   const mapDataset = mapResources?.length ? mapResources : resources
+  // Only resources with a pin or shaded area on this map get a Map button.
+  const onMapIds = useMemo(
+    () =>
+      new Set(
+        mapDataset
+          .filter(
+            (resource) =>
+              Number.isFinite(resource.latitude) &&
+              Number.isFinite(resource.longitude) &&
+              !isWideAreaResource(resource)
+          )
+          .map((resource) => resource.id)
+      ),
+    [mapDataset]
+  )
   const selectedOutsidePage =
     selectedResourceId && !resources.some((resource) => resource.id === selectedResourceId)
       ? mapDataset.find((resource) => resource.id === selectedResourceId)
@@ -256,6 +273,7 @@ export function ResultsExplorer({
               singleColumn
               groupByLocationType
               selectedResourceId={selectedResourceId}
+              canShowOnMap={(id) => onMapIds.has(id)}
               onResourceSelect={(id) => {
                 setSelectedResourceId(id)
                 // A new request each press, so the same card's Map button works again.
@@ -264,6 +282,11 @@ export function ResultsExplorer({
                   requestId: (previous?.requestId ?? 0) + 1,
                 }))
                 setView('map')
+                // On a phone the list is replaced by the map: bring the map into view.
+                if (!desktop)
+                  requestAnimationFrame(() =>
+                    mapPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  )
               }}
               userLocation={
                 location.coordinates
@@ -319,9 +342,11 @@ export function ResultsExplorer({
         </Box>
         {(desktop || view === 'map') && (
           <Box
+            ref={mapPanelRef}
             sx={{
               position: { md: 'sticky' },
               top: { md: 190 },
+              scrollMarginTop: 8,
               border: 1,
               borderColor: 'divider',
               borderRadius: 2,

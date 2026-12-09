@@ -12,6 +12,8 @@ interface ResourceListProps {
   singleColumn?: boolean
   selectedResourceId?: string | null
   onResourceSelect?: (id: string) => void
+  /** Whether a resource can be shown on the accompanying map (its card gets a Map button). */
+  canShowOnMap?: (id: string) => boolean
   groupByLocationType?: boolean
 }
 
@@ -22,6 +24,7 @@ export function ResourceList({
   singleColumn,
   selectedResourceId,
   onResourceSelect,
+  canShowOnMap,
   groupByLocationType = false,
 }: ResourceListProps) {
   if (!resources || resources.length === 0) {
@@ -48,7 +51,11 @@ export function ResourceList({
             onFavorite={onFavorite}
             userLocation={userLocation}
             selected={Boolean(resource.id && resource.id === selectedResourceId)}
-            onResourceSelect={onResourceSelect}
+            onResourceSelect={
+              resource.id && (!canShowOnMap || canShowOnMap(resource.id))
+                ? onResourceSelect
+                : undefined
+            }
           />
         </Grid>
       ))}

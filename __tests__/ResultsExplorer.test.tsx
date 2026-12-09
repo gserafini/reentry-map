@@ -6,6 +6,7 @@ import {
   resetRouterMocks,
   setMockSearchParams,
   setMockPathname,
+  act,
 } from '@/__tests__/test-utils'
 import { ResultsExplorer } from '@/components/search/ResultsExplorer'
 
@@ -16,13 +17,19 @@ vi.mock('@/components/resources/ResourceList', () => ({
     return <div>Result cards</div>
   },
 }))
+const mapProps = vi.fn()
 vi.mock('@/components/map', () => ({
-  ResourceMap: ({ onResourceClick }: { onResourceClick: (id: string) => void }) => (
-    <div>
-      Interactive map
-      <button onClick={() => onResourceClick('outside-page')}>Select off-page marker</button>
-    </div>
-  ),
+  ResourceMap: (props: { onResourceClick: (id: string) => void }) => {
+    mapProps(props)
+    return (
+      <div>
+        Interactive map
+        <button onClick={() => props.onResourceClick('outside-page')}>
+          Select off-page marker
+        </button>
+      </div>
+    )
+  },
 }))
 vi.mock('@/components/search/CategoryFilter', () => ({
   CategoryFilter: () => <div>Category choices</div>,
@@ -51,6 +58,49 @@ describe('ResultsExplorer', () => {
     )
     expect(screen.getByText('Sorted within each section')).toBeInTheDocument()
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ groupByLocationType: true }))
+  })
+  it('asks the map to show a resource on every Map press, only for resources on the map', () => {
+    const pinned = {
+      id: 'pinned',
+      name: 'Pinned place',
+      primary_category: 'food',
+      address: '1 Main St',
+      latitude: 38.05,
+      longitude: -122.16,
+      slug: 'pinned',
+      city: 'Benicia',
+      state: 'CA',
+    }
+    const statewide = {
+      ...pinned,
+      id: 'statewide',
+      name: 'Statewide line',
+      address: '',
+      service_area: { type: 'statewide', values: ['California'] },
+    }
+    render(
+      <ResultsExplorer
+        resources={[pinned, statewide] as unknown as import('@/lib/types/database').Resource[]}
+        mapResources={[pinned, statewide]}
+        totalCount={2}
+      />
+    )
+    const props = list.mock.calls.at(-1)![0] as {
+      canShowOnMap: (id: string) => boolean
+      onResourceSelect: (id: string) => void
+    }
+    expect(props.canShowOnMap('pinned')).toBe(true)
+    expect(props.canShowOnMap('statewide')).toBe(false)
+
+    act(() => props.onResourceSelect('pinned'))
+    expect(mapProps.mock.calls.at(-1)![0]).toMatchObject({
+      selectedResourceId: 'pinned',
+      focusRequest: { resourceId: 'pinned', requestId: 1 },
+    })
+    act(() => props.onResourceSelect('pinned'))
+    expect(mapProps.mock.calls.at(-1)![0]).toMatchObject({
+      focusRequest: { resourceId: 'pinned', requestId: 2 },
+    })
   })
   it('makes the visible map subset explicit', () => {
     render(<ResultsExplorer resources={[]} totalCount={25} />)
