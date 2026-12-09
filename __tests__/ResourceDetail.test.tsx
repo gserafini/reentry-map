@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { ResourceDetail } from '@/components/resources/ResourceDetail'
 import type { Resource } from '@/lib/types/database'
 
@@ -410,6 +410,20 @@ describe('ResourceDetail', () => {
     )
     expect(container.querySelector('a[href^="javascript"]')).toBeNull()
     expect(screen.queryByRole('link', { name: /^Website$/ })).not.toBeInTheDocument()
+  })
+
+  it('lists every category as a link at the bottom, not above the title', () => {
+    render(<ResourceDetail resource={mockResource} />)
+    const heading = screen.getByRole('heading', { level: 1, name: 'Test Resource' })
+    const categories = screen.getByRole('navigation', { name: 'Categories' })
+    const links = within(categories).getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual(['Employment', 'Education'])
+    const details = screen.getByRole('heading', { name: 'Before you go' })
+    expect(heading.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      details.compareDocumentPosition(categories) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: 'Employment' })).toHaveLength(1)
   })
 
   it('emits one resource JSON-LD node without duplicate microdata', () => {

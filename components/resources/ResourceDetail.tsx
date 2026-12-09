@@ -338,9 +338,10 @@ export function ResourceDetail({ resource, serviceAreaMap = null }: ResourceDeta
     )
   }
 
-  const otherCategories = (resource.categories || []).filter(
-    (category) => category !== resource.primary_category
-  )
+  // Primary category first, then the others, each once.
+  const listingCategories = [
+    ...new Set([resource.primary_category, ...(resource.categories || [])].filter(Boolean)),
+  ] as string[]
 
   return (
     <Box component="article">
@@ -371,27 +372,30 @@ export function ResourceDetail({ resource, serviceAreaMap = null }: ResourceDeta
       >
         {/* 1. What this is */}
         <Box component="header" sx={{ gridArea: 'head' }}>
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 1,
-              flexWrap: 'wrap',
-              mb: 1,
-            }}
-          >
-            {resource.primary_category &&
-              categoryChip(resource.primary_category as ResourceCategory, true)}
-            {resource.reentry_focused === true && (
-              <Chip
-                label="Built for people with records"
-                color="success"
-                variant="outlined"
-                size="small"
-              />
-            )}
-            {resource.ai_last_verified && <AIVerifiedBadge checkedAt={resource.ai_last_verified} />}
-          </Box>
+          {/* The category is in the breadcrumb / back link; category links sit at the bottom. */}
+          {(resource.reentry_focused === true || resource.ai_last_verified) && (
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
+                flexWrap: 'wrap',
+                mb: 1,
+              }}
+            >
+              {resource.reentry_focused === true && (
+                <Chip
+                  label="Built for people with records"
+                  color="success"
+                  variant="outlined"
+                  size="small"
+                />
+              )}
+              {resource.ai_last_verified && (
+                <AIVerifiedBadge checkedAt={resource.ai_last_verified} />
+              )}
+            </Box>
+          )}
           <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
             <Typography
               variant="h3"
@@ -800,14 +804,14 @@ export function ResourceDetail({ resource, serviceAreaMap = null }: ResourceDeta
             </MuiLink>
           )}
 
-          {otherCategories.length > 0 && (
-            <Box sx={{ mt: 2 }}>
+          {listingCategories.length > 0 && (
+            <Box component="nav" aria-label="Categories" sx={{ mt: 2 }}>
               <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-                Also listed under
+                {resource.city ? `More help in ${resource.city}` : 'Categories'}
               </Typography>
               <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                {otherCategories.map((category) =>
-                  categoryChip(category as ResourceCategory, false)
+                {listingCategories.map((category, index) =>
+                  categoryChip(category as ResourceCategory, index === 0)
                 )}
               </Box>
             </Box>
