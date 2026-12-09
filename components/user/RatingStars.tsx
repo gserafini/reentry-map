@@ -137,7 +137,11 @@ export function RatingStars({
         <Tooltip title={readOnly ? '' : tooltipTitle}>
           <Box>
             <Rating
-              value={displayRating}
+              // Bind the saved rating, not the hovered one: with the hover as the value, clicking
+              // the hovered star counted as clicking the current rating, which MUI treats as
+              // "clear", so nothing was saved (found by visitor journey J9). Rating shows the
+              // hover highlight itself.
+              value={rating}
               onChange={handleRatingChange}
               onChangeActive={(_event, newHover) => {
                 if (!readOnly) {

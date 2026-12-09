@@ -306,3 +306,42 @@ describe('RatingStars', () => {
     })
   })
 })
+
+describe('RatingStars click after hover (found by journey J9)', () => {
+  it('saves the star the visitor hovers and clicks', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, isAuthenticated: true, isLoading: false })
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => ({
+      ok: true,
+      json: async () => (init?.method === 'POST' ? { success: true } : { rating: null }),
+      url,
+    }))
+    global.fetch = fetchMock as unknown as typeof fetch
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      right: 100,
+      width: 100,
+      top: 0,
+      bottom: 20,
+      height: 20,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect)
+    render(<RatingStars resourceId="r1" resourceName="Help Center" />)
+    const fourStars = await screen.findByLabelText('4 Stars')
+    const root = fourStars.closest('.MuiRating-root') as HTMLElement
+    // Hover over the fourth star (75% across), then click it, as a mouse user does.
+    fireEvent.mouseMove(root, { clientX: 75, clientY: 5 })
+    fireEvent.click(fourStars, { clientX: 75, clientY: 5 })
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/ratings',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ resourceId: 'r1', rating: 4 }),
+        })
+      )
+    )
+    rect.mockRestore()
+  })
+})
