@@ -20,6 +20,7 @@ import { createOpenGraphImage } from '@/lib/seo/open-graph'
 import { getResourceMetadata } from '@/lib/seo/resource-metadata'
 import type { Json } from '@/lib/types/database'
 import { resolveDuplicateResourceRedirect } from '@/lib/server/duplicate-resource-redirect'
+import { getServiceAreaBoundaries } from '@/lib/server/service-area-boundaries'
 
 type ResourceWithProvenance = Resource & { provenance?: Json | null }
 
@@ -82,6 +83,24 @@ async function findResourceOrDuplicateRedirect(
   return redirectUrl ? { redirectUrl } : null
 }
 
+/** Label and unmatched parts of a non-physical listing's service area, for the map caption. */
+async function getServiceAreaMapCaption(
+  resource: Resource
+): Promise<{ label: string; unresolved: string[] } | null> {
+  const withArea = resource as Resource & { address_type?: string | null; service_area?: unknown }
+  if (withArea.address_type === 'physical' || !withArea.service_area) return null
+  try {
+    const area = await getServiceAreaBoundaries(
+      { state: resource.state ?? null, service_area: withArea.service_area },
+      { geometry: false }
+    )
+    return area.label ? { label: area.label, unresolved: area.unresolved } : null
+  } catch (error) {
+    console.error('Service area caption failed:', error)
+    return null
+  }
+}
+
 interface ResourcePageProps {
   params: Promise<{
     state: string
@@ -141,6 +160,7 @@ export default async function ResourcePage({ params }: ResourcePageProps) {
     )
   const resource = match && 'resource' in match ? match.resource : undefined
   if (!resource) notFound()
+  const serviceAreaMap = await getServiceAreaMapCaption(resource)
 
   return (
     <>
@@ -151,7 +171,7 @@ export default async function ResourcePage({ params }: ResourcePageProps) {
         {/* Smart Breadcrumbs - adapt based on how user got here */}
         <SmartBreadcrumbs resource={resource} referer={referer} />
 
-        <ResourceDetail resource={resource} />
+        <ResourceDetail resource={resource} serviceAreaMap={serviceAreaMap} />
       </Container>
     </>
   )

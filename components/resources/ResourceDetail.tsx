@@ -26,6 +26,7 @@ import {
   CheckCircle as CheckCircleIcon,
   LocationOn as LocationOnIcon,
   Edit as EditIcon,
+  Map as MapIcon,
 } from '@mui/icons-material'
 import type { Resource, ResourceCategory } from '@/lib/types/database'
 import { SingleResourceMap } from '@/components/map'
@@ -38,7 +39,7 @@ import { ReviewForm } from '@/components/user/ReviewForm'
 import { ReportProblemModal } from '@/components/user/ReportProblemModal'
 import { AdminResourceMetadata } from '@/components/admin/AdminResourceMetadata'
 import { AIVerifiedBadge } from '@/components/resources/AIVerifiedBadge'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { Flag as FlagIcon } from '@mui/icons-material'
 import { useAuth } from '@/lib/hooks/useAuth'
 import { checkCurrentUserIsAdmin } from '@/lib/utils/admin'
@@ -61,6 +62,8 @@ import {
 
 interface ResourceDetailProps {
   resource: Resource
+  /** Matched service-area label and any parts the map cannot draw (from the server). */
+  serviceAreaMap?: { label: string; unresolved: string[] } | null
 }
 
 function formatReviewDate(value?: string | null, timezone = 'UTC'): string | null {
@@ -99,47 +102,90 @@ type ResourceWithLocationMetadata = Resource & {
 }
 
 /**
- * Shown by default, but the interactive map (a billed Google Maps load) only
- * starts once the visitor scrolls near it.
+ * A free static preview (our own OpenStreetMap rendering) shows the building or the
+ * service area. The interactive Google map bills per load, so it loads only when the
+ * visitor asks for it (Gabriel, 2026-12-09: no billable API spend).
  */
-function LazyResourceMap({ resource }: { resource: Resource }) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [nearView, setNearView] = useState(false)
+function ListingMap({ resource, physical }: { resource: Resource; physical: boolean }) {
+  const [interactive, setInteractive] = useState(false)
+  const [previewFailed, setPreviewFailed] = useState(false)
+  const frameSx = {
+    position: 'relative',
+    height: { xs: 260, md: 300 },
+    overflow: 'hidden',
+    borderRadius: 2,
+    border: 1,
+    borderColor: 'divider',
+    bgcolor: 'grey.100',
+  } as const
 
-  useEffect(() => {
-    if (nearView) return
-    const element = containerRef.current
-    if (!element || typeof IntersectionObserver === 'undefined') {
-      setNearView(true)
-      return
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setNearView(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '300px 0px' }
+  if (interactive) {
+    return (
+      <Box id="resource-location-map" sx={frameSx}>
+        <SingleResourceMap resource={resource} height="100%" showInfo={false} />
+      </Box>
     )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [nearView])
+  }
 
+  const version = encodeURIComponent(String(resource.updated_at || ''))
+  const alt = physical
+    ? `Street map of ${[resource.address, resource.city].filter(Boolean).join(', ')}`
+    : `Map of the service area for ${resource.name}`
   return (
-    <Box
-      ref={containerRef}
-      id="resource-location-map"
-      sx={{
-        height: { xs: 260, md: 300 },
-        overflow: 'hidden',
-        borderRadius: 2,
-        border: 1,
-        borderColor: 'divider',
-        bgcolor: 'grey.100',
-      }}
-    >
-      {nearView && <SingleResourceMap resource={resource} height="100%" showInfo={false} />}
+    <Box id="resource-location-map" sx={frameSx}>
+      {previewFailed ? (
+        <Box
+          sx={{
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            px: 2,
+            textAlign: 'center',
+            color: 'text.secondary',
+          }}
+        >
+          <Typography variant="body2">Map preview unavailable.</Typography>
+        </Box>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element -- our own cached PNG endpoint
+        <img
+          src={`/api/resources/${resource.id}/map-image?v=${version}`}
+          alt={alt}
+          loading="lazy"
+          width={400}
+          height={300}
+          onError={() => setPreviewFailed(true)}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      )}
+      {!previewFailed && (
+        <Typography
+          component="span"
+          sx={{
+            position: 'absolute',
+            left: 0,
+            bottom: 0,
+            px: 0.75,
+            py: 0.25,
+            fontSize: '0.7rem',
+            bgcolor: 'rgba(255,255,255,0.85)',
+            color: 'text.secondary',
+            borderTopRightRadius: 6,
+          }}
+        >
+          © OpenStreetMap contributors
+        </Typography>
+      )}
+      <Button
+        variant="contained"
+        size="small"
+        startIcon={<MapIcon />}
+        onClick={() => setInteractive(true)}
+        sx={{ position: 'absolute', right: 8, bottom: 8, minHeight: 36, textTransform: 'none' }}
+      >
+        Explore map
+      </Button>
     </Box>
   )
 }
@@ -147,7 +193,7 @@ function LazyResourceMap({ resource }: { resource: Resource }) {
 const cardSx = { borderRadius: 2 } as const
 const sectionTitleSx = { fontSize: '1.125rem', fontWeight: 600, mb: 1.5 } as const
 
-export function ResourceDetail({ resource }: ResourceDetailProps) {
+export function ResourceDetail({ resource, serviceAreaMap = null }: ResourceDetailProps) {
   const [descriptionExpanded, setDescriptionExpanded] = useState(false)
   const [showReviewForm, setShowReviewForm] = useState(false)
   const [showReportModal, setShowReportModal] = useState(false)
@@ -586,7 +632,14 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
                   </>
                 )}
               </Box>
-              {canShowMap && <LazyResourceMap resource={resource} />}
+              {canShowMap && <ListingMap resource={resource} physical={showDirections} />}
+              {canShowMap && !showDirections && serviceAreaMap?.label && (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                  Shaded area: {serviceAreaMap.label}
+                  {serviceAreaMap.unresolved.length > 0 &&
+                    `. Also serves ${serviceAreaMap.unresolved.join(', ')} (not drawn)`}
+                </Typography>
+              )}
             </CardContent>
           </Card>
         </Stack>

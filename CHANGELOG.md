@@ -2,6 +2,11 @@
 
 ## 2026-12-09
 
+No billable API spend without approval (Gabriel, December 9):
+
+- Listing pages show a free static map: our own image from OpenStreetMap tiles with the building's pin or the shaded service area (`GET /api/resources/:id/map-image`, cached). The interactive Google map, billed per load, opens only when a visitor taps Explore map. Service-area captions name any part that could not be drawn.
+- The listing-verification AI uses only the local model; its automatic fallback to the paid Anthropic API is removed (the check is skipped and the suggestion goes to human review).
+
 Security fixes from the Securanix review (B095 to B110, I057):
 
 - Search-map popups are built from text nodes, so markup stored in a listing name, address or service area can no longer run in visitors' browsers (B096). Listing, card, saved-list and admin website links render only absolute http(s) URLs; batch suggestions get the same http(s) check as single ones (B105).

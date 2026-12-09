@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { ResourceDetail } from '@/components/resources/ResourceDetail'
 import type { Resource } from '@/lib/types/database'
 
@@ -349,11 +349,42 @@ describe('ResourceDetail', () => {
       />
     )
     expect(screen.getByText('Serves Pulaski County, KY')).toBeInTheDocument()
-    // The service area map is shown without a click.
-    const section = screen.getByRole('region', { name: 'Location map' })
-    expect(section).toHaveTextContent('Map')
+    // A free static preview is shown without a click; no Google map is loaded yet.
+    const preview = screen.getByRole('img', { name: /Map of the service area/ })
+    expect(preview.getAttribute('src')).toMatch(/^\/api\/resources\/123\/map-image\?v=/)
+    expect(screen.queryByText('Map')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Show service area map/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/not a street address/)).not.toBeInTheDocument()
+  })
+
+  it('loads the interactive (billed) map only when the visitor asks for it', () => {
+    render(<ResourceDetail resource={mockResource} />)
+    expect(screen.getByRole('img', { name: /Street map of 123 Main St/ })).toBeInTheDocument()
+    expect(screen.queryByText('Map')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Explore map/ }))
+    expect(screen.getByText('Map')).toBeInTheDocument()
+  })
+
+  it('names any part of a service area the preview could not draw', () => {
+    render(
+      <ResourceDetail
+        resource={
+          {
+            ...mockResource,
+            address: '',
+            latitude: null,
+            longitude: null,
+            city: 'Portland',
+            state: 'OR',
+            address_type: 'hotline',
+            service_area: { type: 'region', values: ['Oregon', 'Southwest Washington'] },
+          } as unknown as Resource
+        }
+        serviceAreaMap={{ label: 'Oregon', unresolved: ['Southwest Washington'] }}
+      />
+    )
+    expect(screen.getByText(/Shaded area: Oregon/)).toBeInTheDocument()
+    expect(screen.getByText(/Also serves Southwest Washington \(not drawn\)/)).toBeInTheDocument()
   })
 
   it('does not offer a map for nationwide services', () => {

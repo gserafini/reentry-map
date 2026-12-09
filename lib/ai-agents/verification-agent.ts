@@ -9,7 +9,6 @@
  * Implements adversarial checking to detect conflicts and ensure quality.
  */
 
-import Anthropic from '@anthropic-ai/sdk'
 import { sql } from '@/lib/db/client'
 import { env } from '@/lib/env'
 import { ollamaChat, parseJsonFromOutput, ollamaHealthCheck } from './ollama-client'
@@ -50,10 +49,6 @@ export interface ResourceSuggestion extends BaseResourceSuggestion {
   tags?: string[] | null
   admin_notes?: string | null
 }
-
-const anthropic = new Anthropic({
-  apiKey: env.ANTHROPIC_API_KEY,
-})
 
 export interface VerificationResult {
   overall_score: number
@@ -409,87 +404,51 @@ Respond in JSON format:
 
 Be lenient but accurate. Minor differences in wording are okay. Focus on substantial mismatches.`
 
-    // Try local Ollama first (free), fall back to Anthropic
+    // Local Ollama only. Reentry Map has no approval for paid API spend (Gabriel, 2026-12-09),
+    // so there is no paid fallback: without the local model this check is skipped and the
+    // suggestion goes to human review.
+    let health: Awaited<ReturnType<typeof ollamaHealthCheck>>
     try {
-      const health = await ollamaHealthCheck()
-      if (health.available) {
-        const ollamaResult = await ollamaChat(
-          [
-            {
-              role: 'system',
-              content:
-                'You verify resource data against website content. Respond with ONLY valid JSON.',
-            },
-            { role: 'user', content: prompt },
-          ],
-          { temperature: 0.1, maxTokens: 1024, timeoutMs: 90_000 }
-        )
-
-        const parsed = parseJsonFromOutput<{
-          pass: boolean
-          confidence?: number
-          evidence?: string
-        }>(ollamaResult.content)
-
-        this.apiCallCount++
-        // Local model = $0 cost
-
-        return {
-          pass: parsed.pass === true,
-          confidence: Math.min(Math.max(parsed.confidence || 0, 0), 1),
-          evidence: parsed.evidence || 'No evidence provided',
-          input_tokens: 0,
-          output_tokens: ollamaResult.evalTokens,
-          cost_usd: 0,
-        }
-      }
-    } catch (ollamaError) {
-      console.warn('Ollama verification failed, falling back to Anthropic:', ollamaError)
+      health = await ollamaHealthCheck()
+    } catch (error) {
+      throw new Error(`Local AI check unavailable (no paid fallback): ${String(error)}`)
+    }
+    if (!health.available) {
+      throw new Error('Local AI check unavailable (no paid fallback)')
+    }
+    let ollamaResult: Awaited<ReturnType<typeof ollamaChat>>
+    try {
+      ollamaResult = await ollamaChat(
+        [
+          {
+            role: 'system',
+            content:
+              'You verify resource data against website content. Respond with ONLY valid JSON.',
+          },
+          { role: 'user', content: prompt },
+        ],
+        { temperature: 0.1, maxTokens: 1024, timeoutMs: 90_000 }
+      )
+    } catch (error) {
+      throw new Error(`Local AI check failed (no paid fallback): ${String(error)}`)
     }
 
-    // Fallback: Anthropic Claude Haiku
-    const response = await anthropic.messages.create({
-      model: env.ANTHROPIC_ENRICHMENT_MODEL,
-      max_tokens: 1024,
-      temperature: 0.1,
-      messages: [
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ],
-    })
-
-    // Extract JSON from response
-    const textContent = response.content[0].type === 'text' ? response.content[0].text : '{}'
-
-    // Handle markdown code blocks (use [\s\S] instead of /s flag for ES5 compatibility)
-    const jsonMatch =
-      textContent.match(/```json\n([\s\S]*?)\n```/) || textContent.match(/```\n([\s\S]*?)\n```/)
-    const jsonStr = jsonMatch ? jsonMatch[1] : textContent
-
-    const result = JSON.parse(jsonStr) as {
+    const parsed = parseJsonFromOutput<{
       pass: boolean
       confidence?: number
       evidence?: string
-    }
-
-    // Calculate cost: Claude Haiku 4.5 pricing
-    // Input: $0.80 per 1M tokens, Output: $4.00 per 1M tokens
-    const inputCost = (response.usage.input_tokens / 1_000_000) * 0.8
-    const outputCost = (response.usage.output_tokens / 1_000_000) * 4.0
-    const totalCost = inputCost + outputCost
+    }>(ollamaResult.content)
 
     this.apiCallCount++
-    this.totalCost += totalCost
+    // Local model = $0 cost
 
     return {
-      pass: result.pass === true,
-      confidence: Math.min(Math.max(result.confidence || 0, 0), 1),
-      evidence: result.evidence || 'No evidence provided',
-      input_tokens: response.usage.input_tokens,
-      output_tokens: response.usage.output_tokens,
-      cost_usd: totalCost,
+      pass: parsed.pass === true,
+      confidence: Math.min(Math.max(parsed.confidence || 0, 0), 1),
+      evidence: parsed.evidence || 'No evidence provided',
+      input_tokens: 0,
+      output_tokens: ollamaResult.evalTokens,
+      cost_usd: 0,
     }
   }
 

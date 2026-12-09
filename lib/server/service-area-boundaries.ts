@@ -186,7 +186,8 @@ interface GeometryRow {
 }
 
 export async function getServiceAreaBoundaries(
-  resource: ServiceAreaResourceInput
+  resource: ServiceAreaResourceInput,
+  options: { geometry?: boolean } = {}
 ): Promise<ServiceAreaBoundaries> {
   const parsed = parseServiceArea(resource.service_area, resource.state)
 
@@ -247,6 +248,17 @@ export async function getServiceAreaBoundaries(
   }
 
   if (areas.length === 0) return { ...EMPTY, unresolved }
+  // Label and unmatched parts only (listing pages): skip the outline query.
+  if (options.geometry === false) {
+    return {
+      kind: deriveServiceAreaKind(areas),
+      label: buildServiceAreaLabel(areas),
+      areas,
+      unresolved,
+      bbox: null,
+      geojson: null,
+    }
+  }
 
   const [geometry] = await sql<GeometryRow[]>`
     WITH picked AS (

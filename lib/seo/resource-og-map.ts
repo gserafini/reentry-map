@@ -47,13 +47,14 @@ export async function getResourceMapTarget(id: string | null): Promise<MapTarget
 export function getTileLayout(
   target: MapTarget,
   width = WIDTH,
-  height = HEIGHT
+  height = HEIGHT,
+  zoom = ZOOM
 ): {
   zoom: number
   tiles: Tile[]
   pin: { x: number; y: number }
 } {
-  const scale = 2 ** ZOOM
+  const scale = 2 ** zoom
   const sin = Math.sin((target.latitude * Math.PI) / 180)
   const centreX = ((target.longitude + 180) / 360) * scale * TILE_SIZE
   const centreY = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale * TILE_SIZE
@@ -75,7 +76,7 @@ export function getTileLayout(
         })
     }
   }
-  return { zoom: ZOOM, tiles, pin: { x: width / 2, y: height / 2 } }
+  return { zoom, tiles, pin: { x: width / 2, y: height / 2 } }
 }
 
 interface TileGrid {
@@ -273,8 +274,12 @@ export async function getResourceAreaTarget(id: string | null): Promise<AreaTarg
   return { label: area.label, bbox: area.bbox, geojson: area.geojson }
 }
 
-export async function renderServiceAreaMap(target: AreaTarget): Promise<string | null> {
-  const layout = getAreaTileLayout(target.bbox)
+export async function renderServiceAreaMap(
+  target: AreaTarget,
+  width = WIDTH,
+  height = HEIGHT
+): Promise<string | null> {
+  const layout = getAreaTileLayout(target.bbox, width, height)
   if (!layout) return null
   const path = collectPolygons(target.geojson)
     .flatMap((polygon) =>
@@ -294,8 +299,79 @@ export async function renderServiceAreaMap(target: AreaTarget): Promise<string |
   if (!path) return null
   // The overlay is drawn on the intermediate canvas, then scaled with the tiles.
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.canvasWidth}" height="${layout.canvasHeight}"><path d="${path}" fill="#1976d2" fill-opacity="0.22" fill-rule="evenodd" stroke="#0d47a1" stroke-width="${(2.5 * layout.scale).toFixed(2)}" stroke-linejoin="round"/></svg>`
-  return composeTiles(layout, svg, layout.canvasWidth, layout.canvasHeight, {
-    width: WIDTH,
-    height: HEIGHT,
-  })
+  return composeTiles(layout, svg, layout.canvasWidth, layout.canvasHeight, { width, height })
+}
+
+// ---------------------------------------------------------------------------
+// Listing page preview: a free static map (OpenStreetMap tiles, our own drawing). The
+// interactive Google map, which bills per load, opens only when a visitor asks for it.
+
+export const LISTING_MAP_WIDTH = 400
+export const LISTING_MAP_HEIGHT = 300
+const LISTING_MAP_ZOOM = 15
+
+interface ListingMapRow {
+  latitude: number | null
+  longitude: number | null
+  address_type: string | null
+  state: string | null
+  service_area: unknown
+}
+
+function pinSvg(width: number, height: number): string {
+  // Same pin as the share image; its tip marks the exact point at the centre.
+  const pinWidth = 34
+  const pinHeight = 43
+  const left = width / 2 - pinWidth / 2
+  const top = height / 2 - pinHeight
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><g transform="translate(${left} ${top}) scale(${pinWidth / 38})"><path d="M19 2C9.6 2 2 9.6 2 19c0 12.7 17 26 17 26S36 31.7 36 19C36 9.6 28.4 2 19 2Z" fill="#1565c0" stroke="white" stroke-width="3"/><circle cx="19" cy="19" r="6" fill="white"/></g></svg>`
+}
+
+/**
+ * PNG preview for a listing page: the building with a pin, or the matched service area.
+ * Unmatched parts of an area are listed beside the map by the page, so a partial area is drawn.
+ */
+export async function renderListingMapPng(id: string | null): Promise<Buffer | null> {
+  if (!id || !RESOURCE_ID_PATTERN.test(id)) return null
+  const [row] = await sql<ListingMapRow[]>`
+    SELECT latitude, longitude, address_type, state, service_area FROM resources
+    WHERE id = ${id} AND status = 'active' LIMIT 1
+  `
+  if (!row) return null
+  let dataUrl: string | null = null
+  if (row.address_type === 'physical') {
+    const latitude = Number(row.latitude)
+    const longitude = Number(row.longitude)
+    if (
+      row.latitude == null ||
+      row.longitude == null ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      (latitude === 0 && longitude === 0) ||
+      Math.abs(latitude) > 85.05112878
+    )
+      return null
+    const layout = getTileLayout(
+      { latitude, longitude },
+      LISTING_MAP_WIDTH,
+      LISTING_MAP_HEIGHT,
+      LISTING_MAP_ZOOM
+    )
+    dataUrl = await composeTiles(
+      layout,
+      pinSvg(LISTING_MAP_WIDTH, LISTING_MAP_HEIGHT),
+      LISTING_MAP_WIDTH,
+      LISTING_MAP_HEIGHT
+    )
+  } else {
+    const { getServiceAreaBoundaries } = await import('@/lib/server/service-area-boundaries')
+    const area = await getServiceAreaBoundaries(row)
+    if (!area.geojson || !area.bbox) return null
+    dataUrl = await renderServiceAreaMap(
+      { label: area.label, bbox: area.bbox, geojson: area.geojson },
+      LISTING_MAP_WIDTH,
+      LISTING_MAP_HEIGHT
+    )
+  }
+  return dataUrl ? Buffer.from(dataUrl.split(',')[1], 'base64') : null
 }
