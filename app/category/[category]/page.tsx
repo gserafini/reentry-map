@@ -2,7 +2,12 @@ import { parsePageNumber } from '@/lib/utils/pagination'
 import { Container, Typography, Box, Alert } from '@mui/material'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
-import { getResources, getCategoryCounts, getResourcesCount } from '@/lib/api/resources'
+import {
+  getResources,
+  getCategoryCounts,
+  getResourcesCount,
+  getResourcesForMap,
+} from '@/lib/api/resources'
 import { ResultsExplorer } from '@/components/search/ResultsExplorer'
 import { getCategoryDescription, getCategoryLabel, getAllCategories } from '@/lib/utils/categories'
 import { BreadcrumbList, CollectionPage, ItemList } from '@/components/seo/StructuredData'
@@ -25,10 +30,12 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   const search = await searchParams
   const query = buildResourcesQueryOptions({ ...search, categories: category })
   const currentPage = parsePageNumber(search.page)
-  const [result, count, facets] = await Promise.all([
+  // Map every match, not just this page's cards (B117), as /resources does.
+  const [result, count, facets, map] = await Promise.all([
     getResources({ ...query, limit: PAGE_SIZE, offset: (currentPage - 1) * PAGE_SIZE }),
     getResourcesCount(query),
     getCategoryCounts({ ...query, categories: undefined }),
+    getResourcesForMap(query),
   ])
   if (result.error || count.error)
     return (
@@ -90,6 +97,7 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
         </Box>
         <ResultsExplorer
           resources={result.data || []}
+          mapResources={map.data || undefined}
           totalCount={count.data || 0}
           categoryCounts={facets.data || undefined}
           currentPage={currentPage}

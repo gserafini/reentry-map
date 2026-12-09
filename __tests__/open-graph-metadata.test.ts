@@ -9,6 +9,7 @@ vi.mock('@/lib/api/resources', () => ({
   getResourcesCount,
   getResources: vi.fn(async () => ({ data: [], error: null })),
   getCategoryCounts: vi.fn(async () => ({ data: {}, error: null })),
+  getResourcesForMap: vi.fn(async () => ({ data: [], error: null })),
 }))
 
 vi.mock('@/lib/api/seo-pages', () => ({

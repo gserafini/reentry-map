@@ -17,6 +17,7 @@ vi.mock('@/lib/api/resources', () => ({
   getResources: vi.fn(async () => ({ data: [], error: null })),
   getResourcesCount: vi.fn(async () => ({ data: 0, error: null })),
   getCategoryCounts: vi.fn(async () => ({ data: {}, error: null })),
+  getResourcesForMap: vi.fn(async () => ({ data: [], error: null })),
 }))
 vi.mock('@/components/resources/ResourceList', () => ({ ResourceList: () => null }))
 vi.mock('@/components/map/ResourceMapWithLocation', () => ({ ResourceMapWithLocation: () => null }))

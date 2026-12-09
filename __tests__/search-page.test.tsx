@@ -6,6 +6,7 @@ vi.mock('@/lib/api/resources', () => ({
   getResources: vi.fn(async () => ({ data: [], error: null })),
   getResourcesCount: vi.fn(async () => ({ data: 0, error: null })),
   getCategoryCounts: vi.fn(async () => ({ data: {}, error: null })),
+  getResourcesForMap: vi.fn(async () => ({ data: [], error: null })),
 }))
 vi.mock('@/components/search/ResultsExplorer', () => ({ ResultsExplorer: () => null }))
 vi.mock('@/components/search/SearchPageHeader', () => ({ SearchPageHeader: () => null }))

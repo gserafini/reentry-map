@@ -1,6 +1,11 @@
 import { parsePageNumber } from '@/lib/utils/pagination'
 import { Alert, Container, Typography } from '@mui/material'
-import { getResources, getCategoryCounts, getResourcesCount } from '@/lib/api/resources'
+import {
+  getResources,
+  getCategoryCounts,
+  getResourcesCount,
+  getResourcesForMap,
+} from '@/lib/api/resources'
 import { ResultsExplorer } from '@/components/search/ResultsExplorer'
 import { SearchPageHeader } from '@/components/search/SearchPageHeader'
 import { buildResourcesQueryOptions, type ResourcesPageSearchParams } from '@/app/resources/params'
@@ -19,10 +24,12 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const params = await searchParams
   const query = buildResourcesQueryOptions(params)
   const currentPage = parsePageNumber(params.page)
-  const [result, count, facets] = await Promise.all([
+  // Map every match, not just this page's cards (B117), as /resources does.
+  const [result, count, facets, map] = await Promise.all([
     getResources({ ...query, limit: PAGE_SIZE, offset: (currentPage - 1) * PAGE_SIZE }),
     getResourcesCount(query),
     getCategoryCounts({ ...query, categories: undefined }),
+    getResourcesForMap(query),
   ])
   if (result.error || count.error) {
     return (
@@ -39,6 +46,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       <SearchPageHeader search={query.search} />
       <ResultsExplorer
         resources={result.data || []}
+        mapResources={map.data || undefined}
         totalCount={count.data || 0}
         categoryCounts={facets.data || undefined}
         currentPage={currentPage}

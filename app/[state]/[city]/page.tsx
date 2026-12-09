@@ -1,7 +1,12 @@
 import { parsePageNumber } from '@/lib/utils/pagination'
 import { Container, Typography, Alert } from '@mui/material'
 import { notFound } from 'next/navigation'
-import { getResources, getCategoryCounts, getResourcesCount } from '@/lib/api/resources'
+import {
+  getResources,
+  getCategoryCounts,
+  getResourcesCount,
+  getResourcesForMap,
+} from '@/lib/api/resources'
 import { getCityPageData } from '@/lib/api/seo-pages'
 import { ResultsExplorer } from '@/components/search/ResultsExplorer'
 import { BreadcrumbList, CollectionPage, ItemList } from '@/components/seo/StructuredData'
@@ -32,10 +37,12 @@ export default async function CityPage({ params, searchParams }: CityPageProps) 
     sort: filters.sort,
     locationName: `${city}, ${state}`,
   })
-  const [result, count, facets] = await Promise.all([
+  // Map every match, not just this page's cards (B117), as /resources does.
+  const [result, count, facets, map] = await Promise.all([
     getResources({ ...query, limit: PAGE_SIZE, offset: (currentPage - 1) * PAGE_SIZE }),
     getResourcesCount(query),
     getCategoryCounts({ city, state, search: query.search }),
+    getResourcesForMap(query),
   ])
   if (result.error || count.error)
     return (
@@ -81,6 +88,7 @@ export default async function CityPage({ params, searchParams }: CityPageProps) 
         </Typography>
         <ResultsExplorer
           resources={result.data || []}
+          mapResources={map.data || undefined}
           totalCount={count.data || 0}
           categoryCounts={facets.data || undefined}
           currentPage={currentPage}
