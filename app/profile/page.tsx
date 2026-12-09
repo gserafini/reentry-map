@@ -33,6 +33,7 @@ export default function ProfilePage() {
   const router = useRouter()
 
   const [profile, setProfile] = useState<Profile | null>(null)
+  const [activity, setActivity] = useState<{ favorites: number; reviews: number } | null>(null)
   const [isLoadingProfile, setIsLoadingProfile] = useState(true)
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -73,7 +74,10 @@ export default function ProfilePage() {
           throw new Error(errorData.error || `Failed to fetch profile (${res.status})`)
         }
 
-        const { data } = (await res.json()) as { data: Profile | null }
+        const { data, activity: counts } = (await res.json()) as {
+          data: Profile | null
+          activity?: { favorites: number; reviews: number }
+        }
 
         if (cancelled) return
 
@@ -81,6 +85,7 @@ export default function ProfilePage() {
           setProfile(data)
           setName(data.name || '')
         }
+        if (counts) setActivity(counts)
       } catch (err) {
         if (cancelled) return
         console.error('Error fetching profile:', err)
@@ -314,7 +319,7 @@ export default function ProfilePage() {
                 <Typography color="text.secondary" gutterBottom>
                   Favorites
                 </Typography>
-                <Typography variant="h4">0</Typography>
+                <Typography variant="h4">{activity ? activity.favorites : '\u2014'}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   Saved resources
                 </Typography>
@@ -325,7 +330,7 @@ export default function ProfilePage() {
                 <Typography color="text.secondary" gutterBottom>
                   Reviews
                 </Typography>
-                <Typography variant="h4">0</Typography>
+                <Typography variant="h4">{activity ? activity.reviews : '\u2014'}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   Written reviews
                 </Typography>

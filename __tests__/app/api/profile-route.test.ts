@@ -19,6 +19,8 @@ const canonicalColumns = new Set(Object.values(getTableColumns(users)).map((colu
 
 function validateRealUsersSchema(strings: TemplateStringsArray): unknown[] {
   const query = strings.join(' ')
+  // The activity counts read other tables; only users queries are checked against users.
+  if (!/\bFROM\s+users\b|\bUPDATE\s+users\b/i.test(query)) return mocks.results.shift() || []
   const projection = query.match(
     /\b(?:SELECT|RETURNING)\s+([\s\S]+?)(?:\s+FROM\s+users|\s+WHERE|$)/i
   )?.[1]
@@ -66,6 +68,14 @@ describe('profile route against the canonical users schema', () => {
     mocks.results = []
     mocks.session.mockResolvedValue({ user: { id: profile.id, phone: null } })
     mocks.sql.mockImplementation(validateRealUsersSchema)
+  })
+
+  it('returns the member activity counts shown on Profile (B116)', async () => {
+    mocks.results.push([profile], [{ favorites: 3, reviews: 1 }])
+    const response = await GET()
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.activity).toEqual({ favorites: 3, reviews: 1 })
   })
 
   it('reads a safe projection using only real users columns', async () => {

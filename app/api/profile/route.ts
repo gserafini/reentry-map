@@ -1,7 +1,7 @@
 /**
  * Profile API Routes
  *
- * GET /api/profile - Fetch the authenticated user's profile.
+ * GET /api/profile - Fetch the authenticated user's profile and activity counts.
  * PATCH /api/profile - Update the authenticated user's full name.
  */
 
@@ -32,7 +32,17 @@ export async function GET() {
       return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
     }
 
-    return NextResponse.json({ data: rows[0] })
+    // Activity shown on the Profile page: saved resources and written reviews.
+    const [activity] = await sql<{ favorites: number; reviews: number }[]>`
+      SELECT
+        (SELECT count(*)::int FROM user_favorites WHERE user_id = ${session.user.id}) AS favorites,
+        (SELECT count(*)::int FROM resource_reviews WHERE user_id = ${session.user.id}) AS reviews
+    `
+
+    return NextResponse.json({
+      data: rows[0],
+      activity: { favorites: activity?.favorites ?? 0, reviews: activity?.reviews ?? 0 },
+    })
   } catch (error) {
     console.error('Error in GET /api/profile:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
