@@ -52,7 +52,14 @@ export default function LoginPage() {
           </Typography>
         </Box>
       </Container>
-      <AuthModal open={modalOpen} onClose={handleClose} initialMode="login" />
+      {/* After sign-in the effect above sends the visitor to ?redirect= (or home);
+          going back a page here used to win that race and could leave the site. */}
+      <AuthModal
+        open={modalOpen}
+        onClose={handleClose}
+        onSuccess={() => setModalOpen(false)}
+        initialMode="login"
+      />
     </>
   )
 }

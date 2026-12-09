@@ -23,6 +23,8 @@ import type { FeatureFlags } from '@/lib/types/settings'
 export interface AuthModalProps {
   open: boolean
   onClose: () => void
+  /** Called after a successful sign-in or sign-up instead of onClose (default: onClose). */
+  onSuccess?: () => void
   initialMode?: 'login' | 'signup'
 }
 
@@ -38,7 +40,7 @@ export interface AuthModalProps {
  * - Auto-closes on successful authentication
  * - Users stay on current page after auth
  */
-export function AuthModal({ open, onClose, initialMode = 'login' }: AuthModalProps) {
+export function AuthModal({ open, onClose, onSuccess, initialMode = 'login' }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'signup'>(initialMode)
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags | null>(null)
   const { user } = useAuth()
@@ -61,6 +63,9 @@ export function AuthModal({ open, onClose, initialMode = 'login' }: AuthModalPro
   // State will be synced via useEffect when modal reopens
   const handleClose = () => {
     onClose()
+  }
+  const handleSuccess = () => {
+    ;(onSuccess ?? onClose)()
   }
 
   return (
@@ -127,7 +132,7 @@ export function AuthModal({ open, onClose, initialMode = 'login' }: AuthModalPro
         {featureFlags?.smsAuth && featureFlags?.smsProviderConfigured && (
           <>
             <Box sx={{ mb: 3 }}>
-              <PhoneAuth onSuccess={handleClose} mode={mode} minimal />
+              <PhoneAuth onSuccess={handleSuccess} mode={mode} minimal />
             </Box>
 
             {/* OR Divider */}
@@ -156,9 +161,9 @@ export function AuthModal({ open, onClose, initialMode = 'login' }: AuthModalPro
         {/* Email Auth Section - Always visible */}
         <Box sx={{ mb: 2 }}>
           {mode === 'login' ? (
-            <LoginForm onSuccess={handleClose} minimal />
+            <LoginForm onSuccess={handleSuccess} minimal />
           ) : (
-            <SignUpForm onSuccess={handleClose} minimal />
+            <SignUpForm onSuccess={handleSuccess} minimal />
           )}
         </Box>
 
