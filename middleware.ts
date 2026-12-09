@@ -177,8 +177,10 @@ export function middleware(request: NextRequest) {
       (route) => pathname === route || pathname.startsWith(`${route}/`)
     )
   const isAuthCallback = pathname.startsWith('/api/auth/callback/')
+  // Machine-readable listings and search (I059): programs call these in loops.
+  const isDataRoute = pathname.startsWith('/data/')
 
-  if (isApiRoute && (isMutatingMethod || isExpensiveGet || isAuthCallback)) {
+  if ((isApiRoute && (isMutatingMethod || isExpensiveGet || isAuthCallback)) || isDataRoute) {
     const config = findRateLimit(pathname)
     if (config) {
       const ip = getTrustedClientIP(request.headers)

@@ -357,6 +357,13 @@ describe('middleware', () => {
       expect(mockRateLimit).not.toHaveBeenCalled()
     })
 
+    it('rate limits the agent data endpoints, which programs call in loops (I059)', () => {
+      middleware(
+        createMockRequest('/data/listings/11111111-2222-3333-4444-555555555555.json', 'GET')
+      )
+      expect(mockRateLimit).toHaveBeenCalledWith(expect.stringContaining(':/data/'), 60, 60000)
+    })
+
     it('rate limits POST requests to API routes', () => {
       const request = createMockRequest('/api/suggestions', 'POST')
       middleware(request)
