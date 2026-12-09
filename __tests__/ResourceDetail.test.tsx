@@ -373,6 +373,14 @@ describe('ResourceDetail', () => {
     expect(screen.queryByText('Map')).not.toBeInTheDocument()
   })
 
+  it('never links a non-http website (B105)', () => {
+    const { container } = render(
+      <ResourceDetail resource={{ ...mockResource, website: 'javascript:alert(1)' }} />
+    )
+    expect(container.querySelector('a[href^="javascript"]')).toBeNull()
+    expect(screen.queryByRole('link', { name: /^Website$/ })).not.toBeInTheDocument()
+  })
+
   it('emits one resource JSON-LD node without duplicate microdata', () => {
     const { container } = render(<ResourceDetail resource={mockResource} />)
     expect(container.querySelectorAll('script[type="application/ld+json"]')).toHaveLength(1)

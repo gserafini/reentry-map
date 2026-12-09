@@ -230,67 +230,75 @@ function extendBoundsForGeometry(
   walk(geometry.coordinates)
 }
 
-function buildInfoContent(
+/**
+ * Popup for a map marker or coverage area. Built from DOM nodes with
+ * textContent so listing text can never become markup (B096).
+ */
+export function buildInfoContent(
   resource: ResourceMapResource,
   distance: number | null,
   approximateLabel?: string | null
-) {
+): HTMLElement {
   const categoryLabel = getCategoryLabel(
     resource.primary_category as Parameters<typeof getCategoryLabel>[0]
   )
-  const distanceText =
-    distance !== null ? `<strong>${formatDistanceSmart(distance)}</strong> away` : ''
   const resourceUrl = getResourceUrl(resource)
   const serviceAreaHeading = getServiceAreaHeading(resource)
   const serviceAreaSummary = getServiceAreaSummary(resource)
   const isApproximate = Boolean(approximateLabel)
-  const addressBlock =
-    !isApproximate && resource.address
-      ? `<p style="margin: 4px 0; color: #666; font-size: 14px;">${resource.address}</p>`
-      : ''
-  const serviceAreaBlock = serviceAreaHeading
-    ? `<p style="margin: 4px 0; color: #666; font-size: 14px;"><strong>${serviceAreaHeading}</strong></p>`
-    : ''
-  const serviceAreaSummaryBlock = serviceAreaSummary
-    ? `<p style="margin: 4px 0; color: #666; font-size: 14px;">${serviceAreaSummary}</p>`
-    : ''
-  const approximateBlock = approximateLabel
-    ? `<p style="margin: 4px 0; color: #666; font-size: 14px;"><strong>Map:</strong> ${approximateLabel}, not a street address</p>`
-    : ''
+  const detailStyle = 'margin: 4px 0; color: #666; font-size: 14px;'
 
-  return `
-    <div style="padding: 8px; min-width: 200px; max-width: 320px;">
-      <a
-        href="${resourceUrl}"
-        style="text-decoration: none; color: inherit;"
-      >
-        <h3 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 600; color: inherit;">
-          ${resource.name}
-        </h3>
-      </a>
-      <p style="margin: 0 0 4px 0; color: #666; font-size: 14px;">
-        <strong>Category:</strong> ${categoryLabel}
-      </p>
-      ${serviceAreaBlock}
-      ${serviceAreaSummaryBlock}
-      ${approximateBlock}
-      ${addressBlock}
-      ${
-        distanceText
-          ? `<p style="margin: 4px 0; color: #666; font-size: 14px;">
-          ${distanceText}
-        </p>`
-          : ''
-      }
-      <a
-        href="${resourceUrl}"
-        style="display: inline-block; margin-top: 8px; color: #1976d2; text-decoration: none; font-weight: 500;"
-        onclick="event.stopPropagation();"
-      >
-        View Details →
-      </a>
-    </div>
-  `
+  const el = <K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    style: string,
+    ...children: (Node | string)[]
+  ) => {
+    const node = document.createElement(tag)
+    node.setAttribute('style', style)
+    for (const child of children) node.append(child)
+    return node
+  }
+  const strong = (text: string) => el('strong', '', text)
+
+  const container = el('div', 'padding: 8px; min-width: 200px; max-width: 320px;')
+  const titleLink = el('a', 'text-decoration: none; color: inherit;')
+  titleLink.setAttribute('href', resourceUrl)
+  titleLink.append(
+    el(
+      'h3',
+      'margin: 0 0 8px 0; font-size: 16px; font-weight: 600; color: inherit;',
+      resource.name || ''
+    )
+  )
+  container.append(titleLink)
+  container.append(
+    el(
+      'p',
+      'margin: 0 0 4px 0; color: #666; font-size: 14px;',
+      strong('Category:'),
+      ` ${categoryLabel}`
+    )
+  )
+  if (serviceAreaHeading) container.append(el('p', detailStyle, strong(serviceAreaHeading)))
+  if (serviceAreaSummary) container.append(el('p', detailStyle, serviceAreaSummary))
+  if (approximateLabel) {
+    container.append(
+      el('p', detailStyle, strong('Map:'), ` ${approximateLabel}, not a street address`)
+    )
+  }
+  if (!isApproximate && resource.address) container.append(el('p', detailStyle, resource.address))
+  if (distance !== null) {
+    container.append(el('p', detailStyle, strong(formatDistanceSmart(distance)), ' away'))
+  }
+  const detailsLink = el(
+    'a',
+    'display: inline-block; margin-top: 8px; color: #1976d2; text-decoration: none; font-weight: 500;',
+    'View Details →'
+  )
+  detailsLink.setAttribute('href', resourceUrl)
+  detailsLink.addEventListener('click', (event) => event.stopPropagation())
+  container.append(detailsLink)
+  return container
 }
 
 /**
@@ -616,7 +624,7 @@ export function ResourceMap({
 
       const openInfoWindow = (
         position: { lat: number; lng: number },
-        content: string,
+        content: HTMLElement,
         anchor?: google.maps.marker.AdvancedMarkerElement
       ) => {
         if (!infoWindowRef.current) return

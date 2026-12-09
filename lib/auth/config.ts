@@ -14,6 +14,8 @@ import CredentialsProvider from 'next-auth/providers/credentials'
 import { Pool } from 'pg'
 import bcrypt from 'bcryptjs'
 import { rateLimit } from '@/lib/rate-limit'
+import { isSMSAuthEnabled } from '@/lib/api/settings'
+import { OTP_MAX_ATTEMPTS, otpMatches } from '@/lib/auth/otp'
 
 // Database connection pool (lazy initialization for build compatibility)
 let pool: Pool | null = null
@@ -135,18 +137,44 @@ export async function verifyOtp(phone: string, code: string): Promise<boolean> {
   // Account keys cannot be changed by spoofing forwarded IP headers.
   if (!rateLimit(`auth:otp:${normalizedPhone}`, 10, 10 * 60 * 1000).allowed) return false
 
-  const { rows } = await getPool().query(
-    `UPDATE phone_otps SET verified = true
-     WHERE phone = $1
-       AND code = $2
-       AND expires_at > NOW()
-       AND verified = false
-     RETURNING id`,
-    [normalizedPhone, code]
+  // Only the newest live code counts; sending a new code expires older ones (B097).
+  const { rows } = await getPool().query<{
+    id: string
+    code_hash: string | null
+    attempts: number
+  }>(
+    `SELECT id, code_hash, attempts FROM phone_otps
+     WHERE phone = $1 AND verified = false AND expires_at > NOW()
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [normalizedPhone]
   )
+  const otp = rows[0]
+  if (!otp || otp.attempts >= OTP_MAX_ATTEMPTS) return false
 
-  return rows.length > 0
+  if (otpMatches(normalizedPhone, code, otp.code_hash)) {
+    const { rows: verified } = await getPool().query(
+      `UPDATE phone_otps SET verified = true
+       WHERE id = $1 AND verified = false AND expires_at > NOW() AND attempts < $2
+       RETURNING id`,
+      [otp.id, OTP_MAX_ATTEMPTS]
+    )
+    return verified.length > 0
+  }
+
+  // A wrong guess counts against this code; the last allowed guess burns it.
+  await getPool().query(
+    `UPDATE phone_otps
+     SET attempts = attempts + 1,
+         expires_at = CASE WHEN attempts + 1 >= $2 THEN NOW() ELSE expires_at END
+     WHERE id = $1`,
+    [otp.id, OTP_MAX_ATTEMPTS]
+  )
+  return false
 }
+
+/** Admins sign in again after 12 hours; members keep the 30-day session (B104). */
+export const ADMIN_SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000
 
 /**
  * NextAuth.js v4 configuration
@@ -205,6 +233,9 @@ export const authOptions: NextAuthOptions = {
         const phone = credentials.phone as string
         const code = credentials.code as string
 
+        // The admin SMS switch is enforced here, not only in the UI (B102).
+        if (!(await isSMSAuthEnabled())) return null
+
         // Verify OTP
         const isValid = await verifyOtp(phone, code)
         if (!isValid) {
@@ -243,19 +274,27 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id
+        token.authTime = Date.now()
       }
 
       // Fetch latest user data (including admin status) from database
       if (token.id) {
         const dbUser = await getUserById(token.id as string)
-        if (dbUser) {
+        // Admin sign-ins last ADMIN_SESSION_MAX_AGE_MS from sign-in, not 30 days (B104).
+        const adminSessionExpired =
+          dbUser?.is_admin === true &&
+          !(
+            typeof token.authTime === 'number' &&
+            Date.now() - token.authTime < ADMIN_SESSION_MAX_AGE_MS
+          )
+        if (dbUser && !adminSessionExpired) {
           token.isAdmin = dbUser.is_admin
           token.phone = dbUser.phone
           token.name = dbUser.name
           token.picture = dbUser.avatar_url
           token.created_at = dbUser.created_at?.toISOString() || null
         } else {
-          // A deleted account must not retain an identity or recreate its profile.
+          // A deleted account (or an expired admin sign-in) must not retain an identity.
           delete token.id
           delete token.sub
           delete token.isAdmin
@@ -264,6 +303,7 @@ export const authOptions: NextAuthOptions = {
           delete token.email
           delete token.picture
           delete token.created_at
+          delete token.authTime
         }
       }
 

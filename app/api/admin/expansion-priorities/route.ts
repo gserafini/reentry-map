@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { checkAdminAuth } from '@/lib/utils/admin-auth'
+import { parseExpansionPriorityPaging } from '@/lib/api/expansion-priority-query'
 import { db, sql } from '@/lib/db/client'
 import { expansionPriorities } from '@/lib/db/schema'
 import type {
   CreateExpansionPriorityRequest,
   ExpansionPriorityFilters,
-  ExpansionPrioritySortOptions,
   ExpansionStatus,
   ExpansionResearchStatus,
   ExpansionPhase,
@@ -61,6 +61,7 @@ export async function GET(request: NextRequest) {
 
     // Parse query parameters
     const searchParams = request.nextUrl.searchParams
+    const paging = parseExpansionPriorityPaging(searchParams)
     const filters: ExpansionPriorityFilters = {
       status: searchParams.get('status')?.split(',') as ExpansionStatus[] | undefined,
       research_status: searchParams.get('research_status')?.split(',') as
@@ -69,17 +70,11 @@ export async function GET(request: NextRequest) {
       phase: searchParams.get('phase')?.split(',') as ExpansionPhase[] | undefined,
       state: searchParams.get('state')?.split(','),
       region: searchParams.get('region')?.split(',') as ExpansionRegion[] | undefined,
-      min_priority_score: searchParams.get('min_priority_score')
-        ? parseInt(searchParams.get('min_priority_score')!)
-        : undefined,
+      min_priority_score: paging.minPriorityScore,
       search: searchParams.get('search') || undefined,
     }
 
-    const sortField =
-      (searchParams.get('sort_field') as ExpansionPrioritySortOptions['field']) || 'priority_score'
-    const sortDirection = (searchParams.get('sort_direction') as 'asc' | 'desc') || 'desc'
-    const limit = parseInt(searchParams.get('limit') || '50')
-    const offset = parseInt(searchParams.get('offset') || '0')
+    const { limit, offset, orderClause, limitClause } = paging
 
     // Build query using the view that includes progress (using raw SQL)
     // This is simpler than trying to build dynamic WHERE clauses
@@ -115,9 +110,6 @@ export async function GET(request: NextRequest) {
       whereClause += ` AND city ILIKE $${paramIndex++}`
       params.push(`%${filters.search}%`)
     }
-
-    const orderClause = `ORDER BY ${sortField} ${sortDirection === 'asc' ? 'ASC' : 'DESC'}`
-    const limitClause = `LIMIT ${limit} OFFSET ${offset}`
 
     // Execute query (using raw SQL for view)
     // expansion_priorities_with_progress view may not exist yet — return empty

@@ -39,6 +39,7 @@ import {
 } from '@mui/icons-material'
 import { useAuth } from '@/lib/hooks/useAuth'
 import { checkCurrentUserIsAdmin } from '@/lib/utils/admin'
+import { safeHttpUrl } from '@/lib/utils/safe-url'
 
 interface FlaggedResource {
   id: string
@@ -259,9 +260,13 @@ export default function AdminFlaggedResourcesPage() {
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2">{resource.phone || '-'}</Typography>
-                      {resource.website && (
+                      {safeHttpUrl(resource.website) && (
                         <Typography variant="caption" display="block" color="text.secondary">
-                          <a href={resource.website} target="_blank" rel="noopener noreferrer">
+                          <a
+                            href={safeHttpUrl(resource.website)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
                             Website
                           </a>
                         </Typography>

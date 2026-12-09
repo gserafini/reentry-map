@@ -16,3 +16,19 @@ updates:
     groups:
       compatible-actions:
         update-types: [minor, patch]
+  # npm: weekly proposals; minor and patch releases are grouped into one PR.
+  # Major bumps are left to deliberate upgrades.
+  - package-ecosystem: npm
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:17'
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]

@@ -92,7 +92,7 @@ describe('ReviewCard', () => {
       user: { id: 'user-1' },
       isAuthenticated: true,
     })
-    render(<ReviewCard review={baseReview} />)
+    render(<ReviewCard review={{ ...baseReview, is_own_review: true }} />)
     expect(screen.getByText('Your Review')).toBeInTheDocument()
   })
 
@@ -171,11 +171,30 @@ describe('ReviewCard', () => {
         user: { id: 'user-1' },
         isAuthenticated: true,
       })
-      render(<ReviewCard review={baseReview} />)
+      render(<ReviewCard review={{ ...baseReview, is_own_review: true }} />)
       // Voting buttons should be disabled for own review
       const buttons = screen.getAllByRole('button')
       const disabledButtons = buttons.filter((b) => b.hasAttribute('disabled'))
       expect(disabledButtons.length).toBeGreaterThan(0)
     })
+  })
+})
+
+describe('ReviewCard own-review detection', () => {
+  const publicReview = (extra: Record<string, unknown>) => {
+    const { user_id: _omitted, ...rest } = baseReview
+    return { ...rest, user: { name: 'Community reviewer' }, ...extra } as never
+  }
+
+  it('uses the server-computed is_own_review flag, not a user id', () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'user-1' }, isAuthenticated: true })
+    render(<ReviewCard review={publicReview({ is_own_review: true })} />)
+    expect(screen.getByText('Your Review')).toBeInTheDocument()
+  })
+
+  it('does not mark a review as own when the flag is false, even if ids would match', () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'user-1' }, isAuthenticated: true })
+    render(<ReviewCard review={publicReview({ is_own_review: false })} />)
+    expect(screen.queryByText('Your Review')).not.toBeInTheDocument()
   })
 })

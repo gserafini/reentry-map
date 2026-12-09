@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-09
+
+Security fixes from the Securanix review (B095 to B110, I057):
+
+- Search-map popups are built from text nodes, so markup stored in a listing name, address or service area can no longer run in visitors' browsers (B096). Listing, card, saved-list and admin website links render only absolute http(s) URLs; batch suggestions get the same http(s) check as single ones (B105).
+- The admin expansion-priority list sorts only by allowlisted columns, and its limit and offset are clamped (B098).
+- Rate limits are keyed on the matched route rather than the raw path, every client also has one 120-per-minute bucket across limited API routes, and a full limiter store evicts the entry closest to expiry instead of refusing everyone (B095).
+- Phone sign-in: the admin SMS switch is enforced on the server; codes are stored only as a keyed hash; a new code expires older ones; each code allows five wrong guesses; and there are durable per-phone (5) and site-wide (200) daily caps (B097, B102, B103; migration 038).
+- Analytics ingestion caps the body at 64 KB, batches at 50 events and properties at 4,000 characters, and writes each event type with one INSERT per batch (B099).
+- New passwords need at least 12 characters (72 bytes at most) and are checked against known breaches through the Have I Been Pwned range API, which only receives a hash prefix. Admin sign-ins expire after 12 hours (B104).
+- Admin user edits accept only name, phone and admin status, and refuse demoting or deleting yourself or the last admin; the admin users page now shows names and roles correctly. Settings updates accept only the known toggles and return generic errors (B100, B101).
+- Public reviews no longer expose reviewer user IDs (B106). Location lookups send only a shortened network address to ipapi.co and never log the full address; the About page explains this (B107).
+- Maintenance scripts use the SSRF guard and pinned SSH host keys (B108, B109). Dependabot covers npm and CI runs `npm audit` at high severity (B110). Responses no longer send X-Powered-By, and the app listens on 127.0.0.1 only (I057).
+
 ## 2026-12-06
 
 - Phone layout: the yellow brand bar is shorter and slides out of the way while reading (it returns when scrolling up), and the search form no longer stays pinned to the top. On phones it starts as one "Search for help" box that shows the current search and opens the full form when tapped. Before, the fixed header and search took about a third of a phone screen on every page.

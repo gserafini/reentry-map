@@ -151,7 +151,23 @@ export const analyticsEventSchema = z
   })
 
 // Batch of analytics events
-export const analyticsEventBatchSchema = z.array(analyticsEventSchema).min(1).max(1000) // Max 1000 events per batch
+// The client queue sends at most 50 events per batch (lib/analytics/queue.ts); a
+// larger batch only amplifies database writes (B099).
+export const ANALYTICS_MAX_BATCH = 50
+/** Serialized size limit for one event's properties (B099). */
+export const ANALYTICS_MAX_PROPERTIES_CHARS = 4000
+
+export const analyticsEventBatchSchema = z
+  .array(
+    analyticsEventSchema.refine(
+      (event) =>
+        !event.properties ||
+        JSON.stringify(event.properties).length <= ANALYTICS_MAX_PROPERTIES_CHARS,
+      { message: 'Event properties are too large', path: ['properties'] }
+    )
+  )
+  .min(1)
+  .max(ANALYTICS_MAX_BATCH)
 
 // Type exports
 export type AnalyticsEventSchema = z.infer<typeof analyticsEventSchema>

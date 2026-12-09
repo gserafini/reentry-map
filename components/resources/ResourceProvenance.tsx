@@ -22,6 +22,7 @@ import {
   Verified as VerifiedIcon,
 } from '@mui/icons-material'
 import { formatDistanceToNow } from 'date-fns'
+import { safeHttpUrl } from '@/lib/utils/safe-url'
 
 interface ProvenanceData {
   // Discovery info
@@ -175,13 +176,17 @@ export function ResourceProvenance({
                   {provenance.discovered.source_url && (
                     <Typography variant="body2" color="text.secondary">
                       <strong>Source:</strong>{' '}
-                      <a
-                        href={provenance.discovered.source_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {provenance.discovered.source_url}
-                      </a>
+                      {safeHttpUrl(provenance.discovered.source_url) ? (
+                        <a
+                          href={safeHttpUrl(provenance.discovered.source_url) ?? undefined}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {provenance.discovered.source_url}
+                        </a>
+                      ) : (
+                        provenance.discovered.source_url
+                      )}
                     </Typography>
                   )}
                 </Stack>

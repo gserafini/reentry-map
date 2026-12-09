@@ -381,8 +381,8 @@ describe('Analytics Schemas', () => {
       expect(result.success).toBe(false)
     })
 
-    it('accepts batch with exactly 1000 events', () => {
-      const largeBatch = Array(1000).fill(validEvent)
+    it('accepts batch with exactly 50 events (B099)', () => {
+      const largeBatch = Array(50).fill(validEvent)
       const result = analyticsEventBatchSchema.safeParse(largeBatch)
       expect(result.success).toBe(true)
     })

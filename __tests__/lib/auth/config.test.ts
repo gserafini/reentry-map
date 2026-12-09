@@ -4,6 +4,9 @@ const mockRateLimit = vi.fn()
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: (...args: unknown[]) => mockRateLimit(...args) }))
 
 // Mock pg Pool - must be a proper class constructor
+const mockSmsEnabled = vi.fn()
+vi.mock('@/lib/api/settings', () => ({ isSMSAuthEnabled: () => mockSmsEnabled() }))
+
 const mockQuery = vi.fn()
 vi.mock('pg', () => {
   return {
@@ -27,6 +30,7 @@ vi.mock('bcryptjs', () => ({
 process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test'
 process.env.NEXTAUTH_SECRET = 'test-secret'
 
+import { hashOtp } from '@/lib/auth/otp'
 import {
   normalizePhone,
   getUserByEmail,
@@ -50,6 +54,7 @@ describe('auth/config', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockRateLimit.mockReturnValue({ allowed: true })
+    mockSmsEnabled.mockResolvedValue(true)
   })
 
   describe('normalizePhone', () => {
@@ -176,16 +181,44 @@ describe('auth/config', () => {
       expect(mockQuery).not.toHaveBeenCalled()
     })
 
-    it('returns true and marks OTP as verified when valid', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [{ id: 'otp-1' }] }) // Find OTP
+    it('returns true and marks the newest live code verified when it matches', async () => {
+      mockQuery
+        .mockResolvedValueOnce({
+          rows: [{ id: 'otp-1', code_hash: hashOtp('+15551234567', '123456'), attempts: 0 }],
+        })
+        .mockResolvedValueOnce({ rows: [{ id: 'otp-1' }] })
 
       const result = await verifyOtp('5551234567', '123456')
       expect(result).toBe(true)
-      // Should update the OTP record
-      expect(mockQuery).toHaveBeenCalledTimes(1)
-      expect(mockQuery.mock.calls[0][0]).toMatch(
-        /UPDATE phone_otps[\s\S]*verified = false[\s\S]*RETURNING id/
+      expect(mockQuery.mock.calls[0][0]).toMatch(/ORDER BY created_at DESC[\s\S]*LIMIT 1/)
+      expect(mockQuery.mock.calls[1][0]).toMatch(
+        /UPDATE phone_otps[\s\S]*verified = true[\s\S]*attempts < \$2[\s\S]*RETURNING id/
       )
+      // The plaintext code is never sent to the database (B103).
+      expect(JSON.stringify(mockQuery.mock.calls)).not.toContain('"123456"')
+    })
+
+    it('counts a wrong guess and burns the code at the attempt cap (B097)', async () => {
+      mockQuery
+        .mockResolvedValueOnce({
+          rows: [{ id: 'otp-1', code_hash: hashOtp('+15551234567', '123456'), attempts: 4 }],
+        })
+        .mockResolvedValueOnce({ rows: [] })
+
+      expect(await verifyOtp('5551234567', '000000')).toBe(false)
+      expect(mockQuery).toHaveBeenCalledTimes(2)
+      expect(mockQuery.mock.calls[1][0]).toMatch(
+        /SET attempts = attempts \+ 1[\s\S]*expires_at = CASE WHEN attempts \+ 1 >= \$2 THEN NOW\(\)/
+      )
+      expect(mockQuery.mock.calls[1][1]).toEqual(['otp-1', 5])
+    })
+
+    it('refuses a code that already used its guesses, even if correct (B097)', async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [{ id: 'otp-1', code_hash: hashOtp('+15551234567', '123456'), attempts: 5 }],
+      })
+      expect(await verifyOtp('5551234567', '123456')).toBe(false)
+      expect(mockQuery.mock.calls.some(([text]) => /verified = true/.test(text))).toBe(false)
     })
 
     it('returns false when OTP not found or expired', async () => {
@@ -222,6 +255,46 @@ describe('auth/config', () => {
         session: { user: { id: 'deleted' }, expires: 'later' },
       } as Parameters<typeof callback>[0])
       expect(session.user?.id).toBeFalsy()
+    })
+  })
+
+  describe('admin session age (B104)', () => {
+    const adminRow = { id: 'admin-1', is_admin: true, phone: null, name: 'A', avatar_url: null }
+    const jwt = () => authOptions.callbacks!.jwt!
+
+    it('records when an admin signed in', async () => {
+      mockQuery.mockResolvedValue({ rows: [adminRow] })
+      const token = await jwt()({
+        token: {},
+        user: { id: 'admin-1' },
+      } as Parameters<ReturnType<typeof jwt>>[0])
+      expect(typeof token.authTime).toBe('number')
+      expect(token.isAdmin).toBe(true)
+    })
+
+    it('signs an admin out 12 hours after sign-in', async () => {
+      mockQuery.mockResolvedValue({ rows: [adminRow] })
+      const token = await jwt()({
+        token: { id: 'admin-1', sub: 'admin-1', authTime: Date.now() - 13 * 60 * 60 * 1000 },
+      } as Parameters<ReturnType<typeof jwt>>[0])
+      expect(token.id).toBeUndefined()
+      expect(token.isAdmin).toBeFalsy()
+    })
+
+    it('treats an admin token without a sign-in time as expired', async () => {
+      mockQuery.mockResolvedValue({ rows: [adminRow] })
+      const token = await jwt()({
+        token: { id: 'admin-1', sub: 'admin-1' },
+      } as Parameters<ReturnType<typeof jwt>>[0])
+      expect(token.id).toBeUndefined()
+    })
+
+    it('keeps ordinary members signed in for the normal session length', async () => {
+      mockQuery.mockResolvedValue({ rows: [{ ...adminRow, id: 'member-1', is_admin: false }] })
+      const token = await jwt()({
+        token: { id: 'member-1', sub: 'member-1', authTime: Date.now() - 20 * 24 * 60 * 60 * 1000 },
+      } as Parameters<ReturnType<typeof jwt>>[0])
+      expect(token.id).toBe('member-1')
     })
   })
 
@@ -394,9 +467,20 @@ describe('auth/config', () => {
         expect(result).toBeNull()
       })
 
+      it('refuses phone sign-in when SMS sign-in is turned off (B102)', async () => {
+        mockSmsEnabled.mockResolvedValue(false)
+        const provider = authOptions.providers[1] as TestCredentialsProvider
+        const result = await provider.options.authorize({ phone: '5551234567', code: '123456' })
+        expect(result).toBeNull()
+        expect(mockQuery).not.toHaveBeenCalled()
+      })
+
       it('creates new user on first phone login', async () => {
         mockQuery
-          .mockResolvedValueOnce({ rows: [{ id: 'otp-1' }] }) // Find OTP
+          .mockResolvedValueOnce({
+            rows: [{ id: 'otp-1', code_hash: hashOtp('+15551234567', '123456'), attempts: 0 }],
+          }) // Newest live code
+          .mockResolvedValueOnce({ rows: [{ id: 'otp-1' }] }) // Mark verified
           .mockResolvedValueOnce({ rows: [] }) // getUserByPhone - not found
           .mockResolvedValueOnce({
             rows: [{ id: 'new-user', phone: '+15551234567', name: null, avatar_url: null }],

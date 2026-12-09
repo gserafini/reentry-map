@@ -57,7 +57,11 @@ export const phoneOtps = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     phone: text('phone').notNull(),
-    code: text('code').notNull(),
+    // Legacy plaintext column, no longer written (migration 038, B103).
+    code: text('code'),
+    // HMAC of phone and code (lib/auth/otp.ts).
+    codeHash: text('code_hash'),
+    attempts: integer('attempts').default(0).notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     verified: boolean('verified').default(false).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

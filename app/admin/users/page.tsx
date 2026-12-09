@@ -33,13 +33,13 @@ import {
   Person as PersonIcon,
 } from '@mui/icons-material'
 
+// Shape returned by GET /api/admin/users.
 interface UserWithAuth {
   id: string
-  first_name: string | null
-  last_name: string | null
+  name: string | null
   phone: string | null
-  is_admin: boolean
-  created_at: string
+  isAdmin: boolean
+  createdAt: string
   email: string | null
 }
 
@@ -51,8 +51,7 @@ export default function UsersListPage() {
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [selectedUser, setSelectedUser] = useState<UserWithAuth | null>(null)
   const [editFormData, setEditFormData] = useState({
-    first_name: '',
-    last_name: '',
+    name: '',
     phone: '',
     is_admin: false,
   })
@@ -83,10 +82,9 @@ export default function UsersListPage() {
   async function handleEdit(user: UserWithAuth) {
     setSelectedUser(user)
     setEditFormData({
-      first_name: user.first_name || '',
-      last_name: user.last_name || '',
+      name: user.name || '',
       phone: user.phone || '',
-      is_admin: user.is_admin,
+      is_admin: user.isAdmin,
     })
     setEditDialogOpen(true)
   }
@@ -112,7 +110,9 @@ export default function UsersListPage() {
           u.id === selectedUser.id
             ? {
                 ...u,
-                ...editFormData,
+                name: editFormData.name || null,
+                phone: editFormData.phone || null,
+                isAdmin: editFormData.is_admin,
               }
             : u
         )
@@ -131,7 +131,7 @@ export default function UsersListPage() {
   async function handleDelete(user: UserWithAuth) {
     if (
       !confirm(
-        `Are you sure you want to delete ${user.first_name || user.email}? This action cannot be undone.`
+        `Are you sure you want to delete ${user.name || user.email}? This action cannot be undone.`
       )
     ) {
       return
@@ -156,8 +156,7 @@ export default function UsersListPage() {
   const filteredUsers = users.filter(
     (user) =>
       user.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      user.first_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      user.last_name?.toLowerCase().includes(searchQuery.toLowerCase())
+      user.name?.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
   return (
@@ -220,15 +219,13 @@ export default function UsersListPage() {
                 <TableRow key={user.id} hover>
                   <TableCell>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      {user.is_admin ? (
+                      {user.isAdmin ? (
                         <AdminIcon fontSize="small" color="primary" />
                       ) : (
                         <PersonIcon fontSize="small" color="action" />
                       )}
                       <Typography variant="body2" fontWeight="medium">
-                        {user.first_name || user.last_name
-                          ? `${user.first_name || ''} ${user.last_name || ''}`.trim()
-                          : '—'}
+                        {user.name ? user.name : '—'}
                       </Typography>
                     </Box>
                   </TableCell>
@@ -240,15 +237,15 @@ export default function UsersListPage() {
                   </TableCell>
                   <TableCell>
                     <Chip
-                      label={user.is_admin ? 'Admin' : 'User'}
+                      label={user.isAdmin ? 'Admin' : 'User'}
                       size="small"
-                      color={user.is_admin ? 'primary' : 'default'}
-                      variant={user.is_admin ? 'filled' : 'outlined'}
+                      color={user.isAdmin ? 'primary' : 'default'}
+                      variant={user.isAdmin ? 'filled' : 'outlined'}
                     />
                   </TableCell>
                   <TableCell>
                     <Typography variant="body2">
-                      {new Date(user.created_at).toLocaleDateString()}
+                      {new Date(user.createdAt).toLocaleDateString()}
                     </Typography>
                   </TableCell>
                   <TableCell align="right">
@@ -273,22 +270,13 @@ export default function UsersListPage() {
         maxWidth="sm"
         fullWidth
       >
-        <DialogTitle>
-          Edit User:{' '}
-          {selectedUser?.email || `${selectedUser?.first_name} ${selectedUser?.last_name}`}
-        </DialogTitle>
+        <DialogTitle>Edit User: {selectedUser?.email || selectedUser?.name}</DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 2 }}>
             <TextField
-              label="First Name"
-              value={editFormData.first_name}
-              onChange={(e) => setEditFormData({ ...editFormData, first_name: e.target.value })}
-              fullWidth
-            />
-            <TextField
-              label="Last Name"
-              value={editFormData.last_name}
-              onChange={(e) => setEditFormData({ ...editFormData, last_name: e.target.value })}
+              label="Name"
+              value={editFormData.name}
+              onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
               fullWidth
             />
             <TextField

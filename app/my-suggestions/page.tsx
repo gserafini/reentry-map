@@ -18,6 +18,7 @@ import { Lightbulb as LightbulbIcon, Add as AddIcon } from '@mui/icons-material'
 import { useAuth } from '@/lib/hooks/useAuth'
 import { getUserSuggestions } from '@/lib/api/suggestions-client'
 import type { Database } from '@/lib/types/database'
+import { safeHttpUrl } from '@/lib/utils/safe-url'
 
 type ResourceSuggestion = Database['public']['Tables']['resource_suggestions']['Row']
 
@@ -207,9 +208,17 @@ export default function MySuggestionsPage() {
                 {suggestion.website && (
                   <Typography variant="body2" sx={{ mb: 1 }}>
                     <strong>Website:</strong>{' '}
-                    <a href={suggestion.website} target="_blank" rel="noopener noreferrer">
-                      {suggestion.website}
-                    </a>
+                    {safeHttpUrl(suggestion.website) ? (
+                      <a
+                        href={safeHttpUrl(suggestion.website) ?? undefined}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {suggestion.website}
+                      </a>
+                    ) : (
+                      suggestion.website
+                    )}
                   </Typography>
                 )}
 

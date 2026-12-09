@@ -425,6 +425,28 @@ describe('middleware', () => {
       expect(mockRateLimit).toHaveBeenCalledWith(expect.any(String), limit, 60 * 1000)
     })
 
+    it('keys the limit on the matched route so invented sub-paths share one counter (B095)', () => {
+      const headers = { 'x-forwarded-for': '198.51.100.7' }
+      middleware(createMockRequest('/api/auth/callback/credentials', 'POST', headers))
+      middleware(createMockRequest('/api/auth/callback/credentials/x/1', 'POST', headers))
+      middleware(createMockRequest('/api/suggestions/abc/def', 'POST', headers))
+      const routeKeys = mockRateLimit.mock.calls
+        .map(([key]) => key as string)
+        .filter((key) => !key.endsWith(':*'))
+      expect(routeKeys).toEqual([
+        '198.51.100.7:/api/auth/callback/',
+        '198.51.100.7:/api/auth/callback/',
+        '198.51.100.7:/api/suggestions',
+      ])
+    })
+
+    it('also counts each client in one bucket across all limited API routes (B095)', () => {
+      middleware(
+        createMockRequest('/api/suggestions', 'POST', { 'x-forwarded-for': '198.51.100.7' })
+      )
+      expect(mockRateLimit).toHaveBeenCalledWith('198.51.100.7:*', 120, 60 * 1000)
+    })
+
     it('uses default limits for general API routes', () => {
       const request = createMockRequest('/api/something', 'POST', {
         'x-forwarded-for': '1.2.3.4',

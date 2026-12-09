@@ -10,6 +10,8 @@ vi.mock('pg', () => ({
     query = mocks.query
   },
 }))
+// The send route only reaches the database when SMS sign-in is on (B102).
+vi.mock('@/lib/api/settings', () => ({ isSMSAuthEnabled: async () => true }))
 afterEach(() => vi.unstubAllEnvs())
 it.each([
   ['postgresql://user@localhost/test', false],
@@ -24,6 +26,8 @@ it.each([
   vi.stubEnv('TWILIO_ACCOUNT_SID', '')
   vi.stubEnv('TWILIO_AUTH_TOKEN', '')
   vi.stubEnv('TWILIO_PHONE_NUMBER', '')
+  vi.stubEnv('NODE_ENV', 'development')
+  vi.stubEnv('NEXTAUTH_SECRET', 'test-secret')
   const auth = await import('@/lib/auth/config')
   await auth.getUserById('synthetic')
   const otp = await import('@/app/api/auth/otp/send/route')

@@ -21,9 +21,13 @@ export interface ResourceReview {
   updated_at: string
 }
 
-export interface ResourceReviewWithUser extends ResourceReview {
+/**
+ * Public projection of a review. Never carries the reviewer's internal user id;
+ * `is_own_review` is computed server-side from the viewer's session.
+ */
+export interface ResourceReviewWithUser extends Omit<ResourceReview, 'user_id'> {
+  is_own_review: boolean
   user: {
-    id: string
     name: string | null
     avatar_url: string | null
   } | null
@@ -50,13 +54,12 @@ export interface ReviewHelpfulness {
 /**
  * Get all reviews for a resource
  */
-export async function getResourceReviews(resourceId: string) {
+export async function getResourceReviews(resourceId: string, viewerUserId: string | null = null) {
   try {
     // Direct query with join - no need to check count first
     const data = await sqlClient<ResourceReviewWithUser[]>`
       SELECT
         rr.id,
-        rr.user_id,
         rr.resource_id,
         rr.rating,
         rr.text,
@@ -67,7 +70,8 @@ export async function getResourceReviews(resourceId: string) {
         rr.helpful_count,
         rr.created_at::text,
         rr.updated_at::text,
-        json_build_object('id', u.id, 'name', u.name, 'avatar_url', u.avatar_url) as user
+        (${viewerUserId}::uuid IS NOT NULL AND rr.user_id = ${viewerUserId}::uuid) AS is_own_review,
+        json_build_object('name', u.name, 'avatar_url', u.avatar_url) as user
       FROM resource_reviews rr
       LEFT JOIN users u ON rr.user_id = u.id
       JOIN resources r ON rr.resource_id = r.id AND r.status = 'active'

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { rateLimit } from '@/lib/rate-limit'
+import { rateLimit, rateLimitStoreSize } from '@/lib/rate-limit'
 
 describe('rateLimit', () => {
   beforeEach(() => {
@@ -99,12 +99,13 @@ describe('rateLimit', () => {
     expect(retryAfterSeconds).toBeLessThanOrEqual(15 * 60)
   })
 
-  it('fails closed rather than allocating unbounded distinct keys', () => {
+  it('stays bounded but keeps admitting new clients when full (B095)', () => {
     let last
     for (let index = 0; index < 10_010; index++) {
       last = rateLimit(`capacity-test-${index}`, 2, 60_000)
     }
-    expect(last?.allowed).toBe(false)
-    expect(last?.remaining).toBe(0)
+    // A flood of keys must not lock everyone else out.
+    expect(last?.allowed).toBe(true)
+    expect(rateLimitStoreSize()).toBeLessThanOrEqual(10_000)
   })
 })

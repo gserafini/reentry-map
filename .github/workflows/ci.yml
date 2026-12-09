@@ -35,6 +35,9 @@ jobs:
       - name: Check code formatting
         run: npm run format:check
 
+      - name: Audit production dependencies
+        run: npm audit --audit-level=high --omit=dev
+
   unit-tests:
     name: Unit Tests
     runs-on: ubuntu-latest

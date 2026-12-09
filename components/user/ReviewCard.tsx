@@ -22,11 +22,11 @@ import { useAuth } from '@/lib/hooks/useAuth'
 import { useRouter } from 'next/navigation'
 import type { Database } from '@/lib/types/database'
 
-type ResourceReview = Database['public']['Tables']['resource_reviews']['Row'] & {
+type ResourceReview = Omit<Database['public']['Tables']['resource_reviews']['Row'], 'user_id'> & {
+  is_own_review?: boolean
   user?: {
-    id: string
     name: string | null
-  }
+  } | null
 }
 
 interface ReviewCardProps {
@@ -100,7 +100,7 @@ export function ReviewCard({ review, userVote, onVoteChange }: ReviewCardProps) 
       })
     : 'Unknown date'
 
-  const isOwnReview = user?.id === review.user_id
+  const isOwnReview = review.is_own_review === true
 
   return (
     <Card variant="outlined">

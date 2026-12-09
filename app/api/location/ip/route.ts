@@ -3,6 +3,7 @@ import { headers } from 'next/headers'
 import { env } from '@/lib/env'
 import { monitorGeoIPService } from '@/lib/monitoring/dependency-monitor'
 import { getTrustedClientIP } from '@/lib/utils/client-ip'
+import { truncateIpForLookup } from '@/lib/utils/ip-truncate'
 
 interface GeoIPResponse {
   city?: string
@@ -19,6 +20,13 @@ interface GeoIPResponse {
 let cachedExternalIP: string | null = null
 let cacheTimestamp: number | null = null
 const CACHE_DURATION_MS = 24 * 60 * 60 * 1000 // 24 hours
+
+/** Error text only; never the request URL or client address. */
+function safeErrorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message.replace(/[0-9a-f:.]{7,}/gi, '[redacted]')
+    : 'unknown error'
+}
 
 /**
  * GeoIP API endpoint - Returns location data based on client IP
@@ -43,6 +51,9 @@ const CACHE_DURATION_MS = 24 * 60 * 60 * 1000 // 24 hours
  * - External IP is cached in memory for 24 hours (avoids repeated ipify.org calls)
  * - Cache persists across requests until server restart
  * - GeoIP results cached for 1 hour via Next.js cache
+ *
+ * Privacy: only a /24 (IPv4) or /48 (IPv6) prefix is sent to ipapi.co; the full
+ * address is never sent or logged.
  *
  * Free tier limits:
  * - ipapi.co: 30,000 requests per month, 1,000 per day
@@ -130,9 +141,10 @@ export async function GET() {
             }
           }
 
-          if (externalIP) {
-            // Use the external IP for GeoIP lookup
-            const apiUrl = `https://ipapi.co/${externalIP}/json/`
+          const externalPrefix = truncateIpForLookup(externalIP)
+          if (externalPrefix) {
+            // Use only a coarse prefix for the GeoIP lookup
+            const apiUrl = `https://ipapi.co/${externalPrefix}/json/`
             const response = await fetch(apiUrl, {
               headers: {
                 'User-Agent': 'Reentry Map App',
@@ -150,7 +162,7 @@ export async function GET() {
                   country: data.country_name || 'United States',
                   latitude: data.latitude || env.NEXT_PUBLIC_DEFAULT_LATITUDE,
                   longitude: data.longitude || env.NEXT_PUBLIC_DEFAULT_LONGITUDE,
-                  ip: externalIP,
+                  ip: externalPrefix,
                   isExternalIPLookup: true,
                 })
               }
@@ -160,7 +172,7 @@ export async function GET() {
           // If external IP lookup fails, fall through to default location
           console.warn('[GeoIP] External IP lookup failed, using default location')
         } catch (error) {
-          console.error('[GeoIP] Error fetching external IP:', error)
+          console.error('[GeoIP] Error fetching external IP:', safeErrorMessage(error))
           // Fall through to default location
         }
       }
@@ -178,8 +190,10 @@ export async function GET() {
       })
     }
 
-    // In production with real IPs, call the GeoIP service
-    const apiUrl = `https://ipapi.co/${ip}/json/`
+    // Privacy: never send the full address to the third-party service.
+    const ipPrefix = truncateIpForLookup(ip)
+    if (!ipPrefix) throw new Error('Client address is not a valid IP')
+    const apiUrl = `https://ipapi.co/${ipPrefix}/json/`
 
     const response = await fetch(apiUrl, {
       headers: {
@@ -203,7 +217,6 @@ export async function GET() {
       // Send monitoring alert (rate limited to 1 per hour)
       await monitorGeoIPService(error, {
         reason: data.reason,
-        ip,
         response_status: response.status,
       })
 
@@ -220,7 +233,7 @@ export async function GET() {
       ip: data.ip,
     })
   } catch (error) {
-    console.error('GeoIP lookup failed:', error)
+    console.error('GeoIP lookup failed:', safeErrorMessage(error))
 
     // Return default location on error (from environment config)
     return NextResponse.json({

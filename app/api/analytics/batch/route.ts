@@ -4,7 +4,8 @@
  * Performance: Returns 202 Accepted immediately (<50ms)
  * Processing happens AFTER response is sent
  *
- * Rate limiting: 1000 events per batch max
+ * Limits (B099): 64 KB body, 50 events per batch, 4,000-character properties,
+ * one INSERT per table per batch, and the middleware's per-client rate limits.
  * Authentication: None required (public endpoint)
  */
 
@@ -17,6 +18,30 @@ import { authOptions } from '@/lib/auth/config'
 
 export const maxDuration = 1 // Max 1 second (forces fast return)
 
+const MAX_BODY_BYTES = 64 * 1024
+
+/** Read the body with a hard byte cap; null when it is larger. */
+async function readBodyWithLimit(request: NextRequest, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > maxBytes) return null
+  const reader = request.body?.getReader()
+  if (!reader) return ''
+  const decoder = new TextDecoder()
+  let text = ''
+  let bytes = 0
+  while (true) {
+    const chunk = await reader.read()
+    if (chunk.done) break
+    bytes += chunk.value.byteLength
+    if (bytes > maxBytes) {
+      await reader.cancel()
+      return null
+    }
+    text += decoder.decode(chunk.value, { stream: true })
+  }
+  return text + decoder.decode()
+}
+
 // Enriched event with server-side data
 interface EnrichedAnalyticsEvent extends AnalyticsEvent {
   server_timestamp: string
@@ -28,7 +53,17 @@ interface EnrichedAnalyticsEvent extends AnalyticsEvent {
 
 export async function POST(request: NextRequest) {
   try {
-    const rawEvents = await request.json()
+    const body = await readBodyWithLimit(request, MAX_BODY_BYTES)
+    if (body === null) {
+      return NextResponse.json({ status: 'payload_too_large' }, { status: 413 })
+    }
+    let rawEvents: unknown
+    try {
+      rawEvents = JSON.parse(body)
+    } catch {
+      // Malformed JSON never breaks the page; it is simply not recorded.
+      return NextResponse.json({ status: 'error' }, { status: 202 })
+    }
 
     // Validate events with Zod schema
     const validationResult = analyticsEventBatchSchema.safeParse(rawEvents)
@@ -105,160 +140,169 @@ async function processEventsAsync(events: AnalyticsEvent[], request: NextRequest
   await updateSessionMetadata(enrichedEvents)
 }
 
-async function processPageViewEvents(events: EnrichedAnalyticsEvent[]) {
-  const pageViews = events.filter((e) => e.event === 'page_view')
-  if (pageViews.length === 0) return
+type Row = Record<string, string | number | boolean | null>
+type Insert = (rows: Row[], columns: string[]) => Promise<unknown>
 
-  for (const e of pageViews) {
-    const pageTitle = (e.properties?.page_title as string) ?? null
-    const loadTimeMs = (e.properties?.load_time_ms as number) ?? null
-    await sql`
-      INSERT INTO analytics_page_views (session_id, user_id, anonymous_id, is_admin, page_path, page_title, referrer, viewport_width, viewport_height, load_time_ms, timestamp)
-      VALUES (${e.session_id ?? null}, ${e.user_id ?? null}, ${e.anonymous_id ?? null}, ${e.is_admin ?? false}, ${e.page_path ?? null}, ${pageTitle}, ${e.referrer ?? null}, ${e.viewport?.width ?? null}, ${e.viewport?.height ?? null}, ${loadTimeMs}, ${e.timestamp ?? null})
-    `
+// One multi-row INSERT per event type per batch (B099). Table names stay literal in
+// the SQL; sessions never change owner once created.
+const INSERTS: Record<string, Insert> = {
+  analytics_page_views: (rows, columns) =>
+    sql`INSERT INTO analytics_page_views ${sql(rows, columns)}`,
+  analytics_search_events: (rows, columns) =>
+    sql`INSERT INTO analytics_search_events ${sql(rows, columns)}`,
+  analytics_resource_events: (rows, columns) =>
+    sql`INSERT INTO analytics_resource_events ${sql(rows, columns)}`,
+  analytics_map_events: (rows, columns) =>
+    sql`INSERT INTO analytics_map_events ${sql(rows, columns)}`,
+  analytics_feature_events: (rows, columns) =>
+    sql`INSERT INTO analytics_feature_events ${sql(rows, columns)}`,
+  analytics_performance_events: (rows, columns) =>
+    sql`INSERT INTO analytics_performance_events ${sql(rows, columns)}`,
+  analytics_sessions: (rows, columns) =>
+    sql`INSERT INTO analytics_sessions ${sql(rows, columns)} ON CONFLICT (session_id) DO NOTHING`,
+}
+
+async function insertRows(table: keyof typeof INSERTS, rows: Row[]) {
+  if (rows.length === 0) return
+  await INSERTS[table](rows, Object.keys(rows[0]))
+}
+
+function baseColumns(e: EnrichedAnalyticsEvent) {
+  return {
+    session_id: e.session_id ?? null,
+    user_id: e.user_id ?? null,
+    anonymous_id: e.anonymous_id ?? null,
+    is_admin: e.is_admin ?? false,
   }
+}
+
+async function processPageViewEvents(events: EnrichedAnalyticsEvent[]) {
+  const rows = events
+    .filter((e) => e.event === 'page_view')
+    .map((e) => ({
+      ...baseColumns(e),
+      page_path: e.page_path ?? null,
+      page_title: (e.properties?.page_title as string) ?? null,
+      referrer: e.referrer ?? null,
+      viewport_width: e.viewport?.width ?? null,
+      viewport_height: e.viewport?.height ?? null,
+      load_time_ms: (e.properties?.load_time_ms as number) ?? null,
+      timestamp: e.timestamp ?? null,
+    }))
+  await insertRows('analytics_page_views', rows)
 }
 
 async function processSearchEvents(events: EnrichedAnalyticsEvent[]) {
-  const searches = events.filter((e) => e.event === 'search')
-  if (searches.length === 0) return
-
-  for (const e of searches) {
-    const props = e.properties
-    const filtersJson: string | null = props?.filters ? JSON.stringify(props.filters) : null
-    const query = (props?.query as string) ?? null
-    const resultsCount = (props?.results_count as number) ?? null
-    const firstClickPos = (props?.first_click_position as number) ?? null
-    const timeToFirstClick = (props?.time_to_first_click_seconds as number) ?? null
-    const refinementCount = (props?.refinement_count as number) ?? 0
-    await sql`
-      INSERT INTO analytics_search_events (session_id, user_id, anonymous_id, is_admin, search_query, filters, results_count, first_click_position, time_to_first_click_seconds, refinement_count, timestamp)
-      VALUES (${e.session_id ?? null}, ${e.user_id ?? null}, ${e.anonymous_id ?? null}, ${e.is_admin ?? false}, ${query}, ${filtersJson}, ${resultsCount}, ${firstClickPos}, ${timeToFirstClick}, ${refinementCount}, ${e.timestamp ?? null})
-    `
-  }
+  const rows = events
+    .filter((e) => e.event === 'search')
+    .map((e) => {
+      const props = e.properties
+      return {
+        ...baseColumns(e),
+        search_query: (props?.query as string) ?? null,
+        filters: props?.filters ? JSON.stringify(props.filters) : null,
+        results_count: (props?.results_count as number) ?? null,
+        first_click_position: (props?.first_click_position as number) ?? null,
+        time_to_first_click_seconds: (props?.time_to_first_click_seconds as number) ?? null,
+        refinement_count: (props?.refinement_count as number) ?? 0,
+        timestamp: e.timestamp ?? null,
+      }
+    })
+  await insertRows('analytics_search_events', rows)
 }
 
-async function processResourceEvents(events: EnrichedAnalyticsEvent[]) {
-  const resourceEvents = events.filter((e) =>
-    [
-      'resource_view',
-      'resource_click_call',
-      'resource_click_directions',
-      'resource_click_website',
-      'resource_favorite_add',
-      'resource_favorite_remove',
-    ].includes(e.event)
-  )
-  if (resourceEvents.length === 0) return
+const RESOURCE_EVENTS = [
+  'resource_view',
+  'resource_click_call',
+  'resource_click_directions',
+  'resource_click_website',
+  'resource_favorite_add',
+  'resource_favorite_remove',
+]
 
-  for (const e of resourceEvents) {
-    const props = e.properties
-    const metadataJson: string | null = props?.metadata ? JSON.stringify(props.metadata) : null
-    const resourceId = (props?.resource_id as string) ?? null
-    const timeSpent = (props?.time_spent_seconds as number) ?? null
-    const scrollDepth = (props?.scroll_depth_percent as number) ?? null
-    const source = (props?.source as string) ?? null
-    await sql`
-      INSERT INTO analytics_resource_events (session_id, user_id, anonymous_id, is_admin, resource_id, event_type, time_spent_seconds, scroll_depth_percent, source, metadata, timestamp)
-      VALUES (${e.session_id ?? null}, ${e.user_id ?? null}, ${e.anonymous_id ?? null}, ${e.is_admin ?? false}, ${resourceId}, ${e.event.replace('resource_', '')}, ${timeSpent}, ${scrollDepth}, ${source}, ${metadataJson}, ${e.timestamp ?? null})
-    `
-  }
+async function processResourceEvents(events: EnrichedAnalyticsEvent[]) {
+  const rows = events
+    .filter((e) => RESOURCE_EVENTS.includes(e.event))
+    .map((e) => {
+      const props = e.properties
+      return {
+        ...baseColumns(e),
+        resource_id: (props?.resource_id as string) ?? null,
+        event_type: e.event.replace('resource_', ''),
+        time_spent_seconds: (props?.time_spent_seconds as number) ?? null,
+        scroll_depth_percent: (props?.scroll_depth_percent as number) ?? null,
+        source: (props?.source as string) ?? null,
+        metadata: props?.metadata ? JSON.stringify(props.metadata) : null,
+        timestamp: e.timestamp ?? null,
+      }
+    })
+  await insertRows('analytics_resource_events', rows)
 }
 
 async function processMapEvents(events: EnrichedAnalyticsEvent[]) {
-  const mapEvents = events.filter((e) =>
-    ['map_move', 'map_zoom', 'map_marker_click'].includes(e.event)
-  )
-  if (mapEvents.length === 0) return
-
-  for (const e of mapEvents) {
-    const centerLat = (e.properties?.center_lat as number) ?? null
-    const centerLng = (e.properties?.center_lng as number) ?? null
-    const zoomLevel = (e.properties?.zoom_level as number) ?? null
-    const visibleMarkers = (e.properties?.visible_markers as number) ?? null
-    await sql`
-      INSERT INTO analytics_map_events (session_id, user_id, anonymous_id, is_admin, event_type, center_lat, center_lng, zoom_level, visible_markers, timestamp)
-      VALUES (${e.session_id ?? null}, ${e.user_id ?? null}, ${e.anonymous_id ?? null}, ${e.is_admin ?? false}, ${e.event.replace('map_', '')}, ${centerLat}, ${centerLng}, ${zoomLevel}, ${visibleMarkers}, ${e.timestamp ?? null})
-    `
-  }
+  const rows = events
+    .filter((e) => ['map_move', 'map_zoom', 'map_marker_click'].includes(e.event))
+    .map((e) => ({
+      ...baseColumns(e),
+      event_type: e.event.replace('map_', ''),
+      center_lat: (e.properties?.center_lat as number) ?? null,
+      center_lng: (e.properties?.center_lng as number) ?? null,
+      zoom_level: (e.properties?.zoom_level as number) ?? null,
+      visible_markers: (e.properties?.visible_markers as number) ?? null,
+      timestamp: e.timestamp ?? null,
+    }))
+  await insertRows('analytics_map_events', rows)
 }
 
 async function processFeatureEvents(events: EnrichedAnalyticsEvent[]) {
-  const featureEvents = events.filter((e) => e.event.startsWith('feature_'))
-  if (featureEvents.length === 0) return
-
-  for (const e of featureEvents) {
-    const eventType = (e.properties?.event_type as string) ?? 'use'
-    const propsJson: string | null = e.properties ? JSON.stringify(e.properties) : null
-    await sql`
-      INSERT INTO analytics_feature_events (session_id, user_id, anonymous_id, is_admin, feature_name, event_type, metadata, timestamp)
-      VALUES (${e.session_id ?? null}, ${e.user_id ?? null}, ${e.anonymous_id ?? null}, ${e.is_admin ?? false}, ${e.event.replace('feature_', '')}, ${eventType}, ${propsJson}, ${e.timestamp ?? null})
-    `
-  }
+  const rows = events
+    .filter((e) => e.event.startsWith('feature_'))
+    .map((e) => ({
+      ...baseColumns(e),
+      feature_name: e.event.replace('feature_', ''),
+      event_type: (e.properties?.event_type as string) ?? 'use',
+      metadata: e.properties ? JSON.stringify(e.properties) : null,
+      timestamp: e.timestamp ?? null,
+    }))
+  await insertRows('analytics_feature_events', rows)
 }
 
 async function processPerformanceEvents(events: EnrichedAnalyticsEvent[]) {
-  const perfEvents = events.filter((e) => ['performance', 'error'].includes(e.event))
-  if (perfEvents.length === 0) return
-
-  for (const e of perfEvents) {
-    const metricName = (e.properties?.metric_name as string) ?? null
-    const metricValue = (e.properties?.metric_value as number) ?? null
-    const errorMessage = (e.properties?.error_message as string) ?? null
-    const errorStack = (e.properties?.error_stack as string) ?? null
-    await sql`
-      INSERT INTO analytics_performance_events (session_id, user_id, anonymous_id, is_admin, event_type, page_path, metric_name, metric_value, error_message, error_stack, timestamp)
-      VALUES (${e.session_id ?? null}, ${e.user_id ?? null}, ${e.anonymous_id ?? null}, ${e.is_admin ?? false}, ${e.event ?? null}, ${e.page_path ?? null}, ${metricName}, ${metricValue}, ${errorMessage}, ${errorStack}, ${e.timestamp ?? null})
-    `
-  }
+  const rows = events
+    .filter((e) => ['performance', 'error'].includes(e.event))
+    .map((e) => ({
+      ...baseColumns(e),
+      event_type: e.event ?? null,
+      page_path: e.page_path ?? null,
+      metric_name: (e.properties?.metric_name as string) ?? null,
+      metric_value: (e.properties?.metric_value as number) ?? null,
+      error_message: (e.properties?.error_message as string) ?? null,
+      error_stack: (e.properties?.error_stack as string) ?? null,
+      timestamp: e.timestamp ?? null,
+    }))
+  await insertRows('analytics_performance_events', rows)
 }
 
 async function updateSessionMetadata(events: EnrichedAnalyticsEvent[]) {
-  // Get unique sessions from this batch
-  const sessions = new Map<
-    string,
-    {
-      session_id: string
-      user_id: string | null | undefined
-      anonymous_id: string | undefined
-      is_admin: boolean | undefined
-      device_type: string | undefined
-      browser: string | undefined
-      os: string | undefined
-      city: string | null
-      region: string | null
-      country: string | null
-      started_at: string | undefined
-      referrer: string | undefined
-    }
-  >()
-
-  events.forEach((event) => {
+  // First event of each session in this batch; existing sessions are left as they are.
+  const sessions = new Map<string, Row>()
+  for (const event of events) {
     const sessionId = event.session_id || ''
-    if (sessionId && !sessions.has(sessionId)) {
-      sessions.set(sessionId, {
-        session_id: sessionId,
-        user_id: event.user_id,
-        anonymous_id: event.anonymous_id,
-        is_admin: event.is_admin,
-        device_type: event.device?.type,
-        browser: event.device?.browser,
-        os: event.device?.os,
-        city: event.city,
-        region: event.region,
-        country: event.country,
-        started_at: event.timestamp,
-        referrer: event.referrer,
-      })
-    }
-  })
-
-  // Upsert sessions (create if not exists, update if exists)
-  for (const s of sessions.values()) {
-    await sql`
-      INSERT INTO analytics_sessions (session_id, user_id, anonymous_id, is_admin, device_type, browser, os, city, state, country, started_at, referrer)
-      VALUES (${s.session_id ?? null}, ${s.user_id ?? null}, ${s.anonymous_id ?? null}, ${s.is_admin ?? false}, ${s.device_type ?? null}, ${s.browser ?? null}, ${s.os ?? null}, ${s.city ?? null}, ${s.region ?? null}, ${s.country ?? null}, ${s.started_at ?? null}, ${s.referrer ?? null})
-      ON CONFLICT (session_id) DO NOTHING
-    `
+    if (!sessionId || sessions.has(sessionId)) continue
+    sessions.set(sessionId, {
+      session_id: sessionId,
+      user_id: event.user_id ?? null,
+      anonymous_id: event.anonymous_id ?? null,
+      is_admin: event.is_admin ?? false,
+      device_type: event.device?.type ?? null,
+      browser: event.device?.browser ?? null,
+      os: event.device?.os ?? null,
+      city: event.city ?? null,
+      state: event.region ?? null,
+      country: event.country ?? null,
+      started_at: event.timestamp ?? null,
+      referrer: event.referrer ?? null,
+    })
   }
+  await insertRows('analytics_sessions', [...sessions.values()])
 }

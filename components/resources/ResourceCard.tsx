@@ -2,6 +2,7 @@
 
 import React from 'react'
 import NextLink from 'next/link'
+import { safeHttpUrl } from '@/lib/utils/safe-url'
 import {
   Card,
   CardContent,
@@ -209,9 +210,9 @@ export function ResourceCard({
           >
             Call
           </Button>
-        ) : resource.website ? (
+        ) : safeHttpUrl(resource.website) ? (
           <Button
-            href={resource.website}
+            href={safeHttpUrl(resource.website)!}
             target="_blank"
             rel="noopener noreferrer"
             variant="contained"

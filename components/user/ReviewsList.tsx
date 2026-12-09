@@ -18,11 +18,11 @@ import { ReviewCard } from './ReviewCard'
 import { useAuth } from '@/lib/hooks/useAuth'
 import type { Database } from '@/lib/types/database'
 
-type ResourceReview = Database['public']['Tables']['resource_reviews']['Row'] & {
+type ResourceReview = Omit<Database['public']['Tables']['resource_reviews']['Row'], 'user_id'> & {
+  is_own_review?: boolean
   user?: {
-    id: string
     name: string | null
-  }
+  } | null
 }
 
 type SortOption = 'recent' | 'helpful' | 'rating_high' | 'rating_low'

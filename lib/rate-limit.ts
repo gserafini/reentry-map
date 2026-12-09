@@ -26,6 +26,32 @@ function cleanup() {
   }
 }
 
+/**
+ * Make room for a new key without refusing it: drop expired entries, then the
+ * entry closest to expiry. Refusing new keys when full let one client lock out
+ * everyone (B095); keys are bounded per client by the caller.
+ */
+function evictForNewKey(now: number) {
+  for (const [storedKey, storedEntry] of store) {
+    if (now > storedEntry.resetAt) store.delete(storedKey)
+  }
+  if (store.size < MAX_ENTRIES) return
+  let soonestKey: string | null = null
+  let soonestReset = Infinity
+  for (const [storedKey, storedEntry] of store) {
+    if (storedEntry.resetAt < soonestReset) {
+      soonestReset = storedEntry.resetAt
+      soonestKey = storedKey
+    }
+  }
+  if (soonestKey !== null) store.delete(soonestKey)
+}
+
+/** Number of tracked keys (for tests and diagnostics). */
+export function rateLimitStoreSize(): number {
+  return store.size
+}
+
 export interface RateLimitResult {
   allowed: boolean
   remaining: number
@@ -45,17 +71,7 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateLim
   const entry = store.get(key)
 
   if (!entry || now > entry.resetAt) {
-    if (!entry && store.size >= MAX_ENTRIES) {
-      for (const [storedKey, storedEntry] of store) {
-        if (now > storedEntry.resetAt) store.delete(storedKey)
-      }
-    }
-    if (!entry && store.size >= MAX_ENTRIES) {
-      // Do not allocate another attacker-controlled key. Fail closed until an
-      // existing window expires and cleanup can reclaim an entry.
-      const earliestReset = Math.min(...Array.from(store.values(), (item) => item.resetAt))
-      return { allowed: false, remaining: 0, resetAt: Math.max(now + 1, earliestReset) }
-    }
+    if (!entry && store.size >= MAX_ENTRIES) evictForNewKey(now)
     store.set(key, { count: 1, resetAt: now + windowMs })
     return { allowed: true, remaining: limit - 1, resetAt: now + windowMs }
   }

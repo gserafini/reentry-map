@@ -41,8 +41,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ review })
     }
 
-    // Get all reviews for the resource
-    const { data, error } = await getResourceReviews(resourceId)
+    // Get all reviews for the resource. The session (if any) only feeds the
+    // server-computed is_own_review flag; reviewer ids are never returned.
+    const session = await getServerSession(authOptions)
+    const { data, error } = await getResourceReviews(resourceId, session?.user?.id ?? null)
 
     if (error) {
       console.error('Error in GET /api/reviews:', error)

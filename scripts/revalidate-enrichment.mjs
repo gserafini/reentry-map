@@ -14,6 +14,7 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import pg from 'pg'
 import { emailInSource, groundHours } from './lib/batch-enrich-validate.mjs'
+import { fetchPublicUrl } from '../lib/utils/public-network.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const projectRoot = resolve(__dirname, '..')
@@ -43,11 +44,13 @@ function htmlToText(html) {
     .trim()
 }
 
-async function fetchText(url) {
+// Stored listing URLs are untrusted: public-only, DNS-pinned, redirects re-checked.
+export async function fetchText(url) {
   try {
-    const resp = await fetch(url, {
+    const resp = await fetchPublicUrl(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ReentryMapRevalidate/1.0)' },
-      signal: AbortSignal.timeout(15000),
+      timeoutMs: 15000,
+      redirect: 'follow',
     })
     if (!resp.ok) return ''
     return htmlToText(await resp.text())
@@ -170,7 +173,9 @@ async function main() {
   await pool.end()
 }
 
-main().catch((e) => {
-  console.error(e)
-  process.exit(1)
-})
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((e) => {
+    console.error(e)
+    process.exit(1)
+  })
+}

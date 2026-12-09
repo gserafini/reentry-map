@@ -6,6 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { checkPassword } from '@/lib/auth/password-policy'
 import { Pool } from 'pg'
 import bcrypt from 'bcryptjs'
 import { getSignupPoolOptions } from '@/lib/utils/signup-db-options'
@@ -45,9 +46,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid email format' }, { status: 400 })
     }
 
-    // Validate password strength (minimum 8 characters)
-    if (password.length < 8) {
-      return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 })
+    // Length, bcrypt's 72-byte limit and known breaches (B104)
+    const passwordProblem = await checkPassword(String(password))
+    if (passwordProblem) {
+      return NextResponse.json({ error: passwordProblem }, { status: 400 })
     }
 
     const normalizedEmail = email.toLowerCase().trim()

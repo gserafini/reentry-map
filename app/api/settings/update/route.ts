@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { checkAdminAuth } from '@/lib/utils/admin-auth'
 import { updateAppSettings } from '@/lib/api/settings'
+import { appSettingsUpdateSchema } from '@/lib/validation/app-settings'
 
 export async function POST(request: NextRequest) {
   const auth = await checkAdminAuth(request)
@@ -11,13 +12,29 @@ export async function POST(request: NextRequest) {
     )
   }
 
+  let body: unknown
   try {
-    const updates = (await request.json()) as Partial<
-      Omit<import('@/lib/types/settings').AppSettings, 'id' | 'created_at' | 'updated_at'>
-    >
-    const result = await updateAppSettings(updates)
-    return NextResponse.json(result)
+    body = await request.json()
   } catch {
+    return NextResponse.json({ success: false, error: 'Invalid request body' }, { status: 400 })
+  }
+
+  const parsed = appSettingsUpdateSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json({ success: false, error: 'Invalid settings update' }, { status: 400 })
+  }
+
+  try {
+    const result = await updateAppSettings(parsed.data)
+    if (!result.success) {
+      return NextResponse.json(
+        { success: false, error: 'Failed to update settings' },
+        { status: 500 }
+      )
+    }
+    return NextResponse.json(result)
+  } catch (error) {
+    console.error('Error in POST /api/settings/update:', error)
     return NextResponse.json(
       { success: false, error: 'Failed to update settings' },
       { status: 500 }

@@ -28,15 +28,38 @@ const RATE_LIMITS: Record<string, { limit: number; windowMs: number }> = {
   '/api/': { limit: 60, windowMs: 60 * 1000 }, // 60 per min default
 }
 
-function findRateLimit(pathname: string): { limit: number; windowMs: number } | null {
+// One bucket per client across every limited API route, on top of the route's own limit.
+const PER_CLIENT_LIMIT = { limit: 120, windowMs: 60 * 1000 }
+
+const RATE_LIMIT_PATTERNS = Object.keys(RATE_LIMITS).sort((a, b) => b.length - a.length)
+
+function findRateLimit(
+  pathname: string
+): { pattern: string; limit: number; windowMs: number } | null {
   // Check specific routes first (longest match wins)
-  const sortedKeys = Object.keys(RATE_LIMITS).sort((a, b) => b.length - a.length)
-  for (const pattern of sortedKeys) {
+  for (const pattern of RATE_LIMIT_PATTERNS) {
     if (pathname.startsWith(pattern)) {
-      return RATE_LIMITS[pattern]
+      return { pattern, ...RATE_LIMITS[pattern] }
     }
   }
   return null
+}
+
+function rateLimitedResponse(result: { resetAt: number }, limit: number) {
+  return addSecurityHeaders(
+    NextResponse.json(
+      { error: 'Too many requests. Please try again later.' },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000))),
+          'X-RateLimit-Limit': String(limit),
+          'X-RateLimit-Remaining': '0',
+          'X-RateLimit-Reset': String(Math.ceil(result.resetAt / 1000)),
+        },
+      }
+    )
+  )
 }
 
 function addSecurityHeaders(response: NextResponse): NextResponse {
@@ -155,25 +178,13 @@ export function middleware(request: NextRequest) {
     const config = findRateLimit(pathname)
     if (config) {
       const ip = getTrustedClientIP(request.headers)
-      const key = `${ip}:${pathname}`
-      const result = rateLimit(key, config.limit, config.windowMs)
+      // Key on the matched route pattern, never the raw path: invented sub-paths
+      // would otherwise each get a fresh counter (B095).
+      const result = rateLimit(`${ip}:${config.pattern}`, config.limit, config.windowMs)
+      if (!result.allowed) return rateLimitedResponse(result, config.limit)
 
-      if (!result.allowed) {
-        return addSecurityHeaders(
-          NextResponse.json(
-            { error: 'Too many requests. Please try again later.' },
-            {
-              status: 429,
-              headers: {
-                'Retry-After': String(Math.ceil((result.resetAt - Date.now()) / 1000)),
-                'X-RateLimit-Limit': String(config.limit),
-                'X-RateLimit-Remaining': '0',
-                'X-RateLimit-Reset': String(Math.ceil(result.resetAt / 1000)),
-              },
-            }
-          )
-        )
-      }
+      const perClient = rateLimit(`${ip}:*`, PER_CLIENT_LIMIT.limit, PER_CLIENT_LIMIT.windowMs)
+      if (!perClient.allowed) return rateLimitedResponse(perClient, PER_CLIENT_LIMIT.limit)
     }
   }
 

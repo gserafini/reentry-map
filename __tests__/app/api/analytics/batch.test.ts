@@ -78,14 +78,47 @@ describe('Analytics Batch API', () => {
       expect(data.errors).toBeDefined()
     })
 
-    it('rejects batch with more than 1000 events', async () => {
-      const largeBatch = Array(1001).fill(validEvent)
+    it('rejects batch with more than 50 events (B099)', async () => {
+      const largeBatch = Array(51).fill(validEvent)
       const request = createMockRequest(largeBatch)
       const response = await POST(request)
-
       expect(response.status).toBe(400)
-      const data = await response.json()
-      expect(data.status).toBe('validation_error')
+    })
+
+    it('rejects an oversized body before parsing it (B099)', async () => {
+      const request = createMockRequest([
+        { ...validEvent, properties: { page_title: 'x'.repeat(70_000) } },
+      ])
+      const response = await POST(request)
+      expect(response.status).toBe(413)
+      expect(mockSql).not.toHaveBeenCalled()
+    })
+
+    it('rejects an event whose properties are too large (B099)', async () => {
+      const request = createMockRequest([
+        { ...validEvent, properties: { page_title: 'x'.repeat(5_000) } },
+      ])
+      const response = await POST(request)
+      expect(response.status).toBe(400)
+    })
+
+    it('writes each event type with a single INSERT (B099)', async () => {
+      const request = createMockRequest(
+        Array.from({ length: 20 }, (_, index) => ({
+          ...validEvent,
+          session_id: `session-${index}`,
+        }))
+      )
+      const response = await POST(request)
+      expect(response.status).toBe(202)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const statements = mockSql.mock.calls
+        .map(([strings]) => (Array.isArray(strings) && 'raw' in strings ? strings.join('?') : ''))
+        .filter((text) => text.startsWith('INSERT INTO'))
+      expect(statements.filter((text) => text.includes('analytics_page_views'))).toHaveLength(1)
+      expect(statements.filter((text) => text.includes('analytics_sessions'))).toHaveLength(1)
+      const rows = mockSql.mock.calls.find(([first]) => Array.isArray(first) && first.length === 20)
+      expect(rows).toBeDefined()
     })
 
     it('rejects invalid event schema', async () => {

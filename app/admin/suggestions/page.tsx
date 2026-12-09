@@ -25,6 +25,7 @@ import { useAuth } from '@/lib/hooks/useAuth'
 import { checkCurrentUserIsAdmin } from '@/lib/utils/admin'
 import { getPendingSuggestions, updateSuggestionStatus } from '@/lib/api/suggestions-client'
 import type { Database } from '@/lib/types/database'
+import { safeHttpUrl } from '@/lib/utils/safe-url'
 
 type ResourceSuggestion = Database['public']['Tables']['resource_suggestions']['Row']
 
@@ -261,9 +262,17 @@ export default function AdminSuggestionsPage() {
                   {suggestion.website && (
                     <Typography variant="body2">
                       <strong>Website:</strong>{' '}
-                      <a href={suggestion.website} target="_blank" rel="noopener noreferrer">
-                        {suggestion.website}
-                      </a>
+                      {safeHttpUrl(suggestion.website) ? (
+                        <a
+                          href={safeHttpUrl(suggestion.website) ?? undefined}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {suggestion.website}
+                        </a>
+                      ) : (
+                        suggestion.website
+                      )}
                     </Typography>
                   )}
                 </Box>

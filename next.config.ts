@@ -6,6 +6,8 @@ const withBundleAnalyzer = bundleAnalyzer({
 })
 
 const nextConfig: NextConfig = {
+  // Do not advertise the framework in an X-Powered-By header (I057).
+  poweredByHeader: false,
   // Each static worker owns a PostgreSQL pool; bound concurrency on the shared server.
   experimental: { cpus: 2 },
   turbopack: {}, // Enable Turbopack compatibility (Next.js 16 default)

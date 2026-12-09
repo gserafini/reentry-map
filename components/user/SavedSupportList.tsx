@@ -18,6 +18,7 @@ import {
 } from '@mui/material'
 import { Download, Print, Phone, DeleteOutline } from '@mui/icons-material'
 import { supportListText, type SavedResource } from '@/lib/utils/saved-resources'
+import { safeHttpUrl } from '@/lib/utils/safe-url'
 
 interface SavedSupportListProps {
   resources: SavedResource[]
@@ -129,9 +130,13 @@ export function SavedSupportList({ resources, onRemove, onClear }: SavedSupportL
                 <Typography sx={{ mt: 1 }}>
                   <strong>Next step:</strong> {resource.intake}
                 </Typography>
-                {resource.website && (
+                {safeHttpUrl(resource.website) && (
                   <Typography sx={{ overflowWrap: 'anywhere' }}>
-                    <Link href={resource.website} target="_blank" rel="noopener noreferrer">
+                    <Link
+                      href={safeHttpUrl(resource.website)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
                       {resource.website}
                     </Link>
                   </Typography>

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import pg from 'pg'
+import { resolvePublicUrl } from '../lib/utils/public-network.mjs'
 import { MAC_CHROME_LAUNCH_OPTIONS, MAC_PATCHRIGHT_MODULE } from './lib/batch-enrich-fetch.mjs'
 import {
   buildStatusCounts,
@@ -18,6 +19,61 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const projectRoot = resolve(__dirname, '..')
 const envPath = resolve(projectRoot, '.env.local')
 const defaultOutputDir = '/tmp/reentrymap-unreachable-rechecks'
+
+const USAGE = `Usage:
+  node scripts/recheck-unreachable-via-mac.mjs --log /tmp/enrich-batch4-2026-04-13.log [--outdir /tmp/reentrymap-unreachable-rechecks] [--limit 20]
+
+Required environment:
+  RECHECK_MAC_SSH_TARGET   ssh target for the Mac, as user@host (not stored in the repo)
+  RECHECK_MAC_KNOWN_HOSTS  path to a known_hosts file that already pins the Mac's host key
+                           (create it once, after verifying the fingerprint out of band:
+                            ssh-keyscan -t ed25519 HOST > FILE)
+Host keys are always checked strictly (StrictHostKeyChecking=yes). URLs that are not
+public http(s) destinations are skipped and reported as 'rejected_url'.
+`
+
+/** Build ssh args from config. Throws with the remedy when config is missing. */
+export function buildSshArgs(env = process.env) {
+  const target = env.RECHECK_MAC_SSH_TARGET
+  if (!target || !/^[A-Za-z0-9._-]+@[A-Za-z0-9.:_-]+$/.test(target)) {
+    throw new Error('RECHECK_MAC_SSH_TARGET must be set to user@host (no leading dash); see --help')
+  }
+  const knownHosts = env.RECHECK_MAC_KNOWN_HOSTS
+  if (!knownHosts) {
+    throw new Error('RECHECK_MAC_KNOWN_HOSTS must be set to a pinned known_hosts file; see --help')
+  }
+  if (!fs.existsSync(knownHosts)) {
+    throw new Error(
+      `RECHECK_MAC_KNOWN_HOSTS file not found: ${knownHosts}. Create it by verifying the Mac's fingerprint and running: ssh-keyscan -t ed25519 HOST > ${knownHosts}`
+    )
+  }
+  return [
+    '-o',
+    'ConnectTimeout=10',
+    '-o',
+    'StrictHostKeyChecking=yes',
+    '-o',
+    `UserKnownHostsFile=${knownHosts}`,
+    '-o',
+    'BatchMode=yes',
+    target,
+  ]
+}
+
+/** Split URLs into those resolving only to public addresses and those rejected. */
+export async function filterPublicUrls(urls) {
+  const allowed = []
+  const rejected = []
+  for (const url of urls) {
+    try {
+      await resolvePublicUrl(url)
+      allowed.push(url)
+    } catch (err) {
+      rejected.push({ url, reason: err.message })
+    }
+  }
+  return { allowed, rejected }
+}
 
 function getArg(args, flag) {
   const idx = args.indexOf(flag)
@@ -53,7 +109,7 @@ async function queryResources(names) {
   }
 }
 
-async function recheckViaMac(url) {
+async function recheckViaMac(url, sshArgs) {
   const js = [
     `const { chromium } = require(${JSON.stringify(MAC_PATCHRIGHT_MODULE)});`,
     '(async () => {',
@@ -75,18 +131,10 @@ async function recheckViaMac(url) {
   const remoteCommand = `node -e ${shellSingleQuote(js)}`
 
   try {
-    const { stdout } = await execFileAsync(
-      'ssh',
-      [
-        '-o',
-        'ConnectTimeout=10',
-        '-o',
-        'StrictHostKeyChecking=no',
-        'gserafini@100.72.66.60',
-        remoteCommand,
-      ],
-      { timeout: 30000, maxBuffer: 1024 * 1024 }
-    )
+    const { stdout } = await execFileAsync('ssh', [...sshArgs, remoteCommand], {
+      timeout: 30000,
+      maxBuffer: 1024 * 1024,
+    })
     return classifyMacRecheckResult({ stdout })
   } catch (err) {
     const combinedError = [err.stdout, err.stderr, err.message].filter(Boolean).join(' | ')
@@ -100,13 +148,12 @@ export async function runCli(args = process.argv.slice(2)) {
   const limit = parseInt(getArg(args, '--limit') || '0', 10)
 
   if (!logPath || args.includes('--help')) {
-    console.log(`Usage:
-  node scripts/recheck-unreachable-via-mac.mjs --log /tmp/enrich-batch4-2026-04-13.log [--outdir /tmp/reentrymap-unreachable-rechecks] [--limit 20]
-`)
+    console.log(USAGE)
     if (!logPath) process.exitCode = 1
     return null
   }
 
+  const sshArgs = buildSshArgs()
   fs.mkdirSync(outputDir, { recursive: true })
   const logText = fs.readFileSync(logPath, 'utf8')
   let names = parseUnreachableNames(logText)
@@ -128,7 +175,18 @@ export async function runCli(args = process.argv.slice(2)) {
       })
       continue
     }
-    const recheck = await recheckViaMac(website)
+    const { rejected } = await filterPublicUrls([website])
+    if (rejected.length) {
+      results.push({
+        name,
+        website,
+        status: 'rejected_url',
+        detail: `Not dispatched to Mac: ${rejected[0].reason}`,
+        preview: '',
+      })
+      continue
+    }
+    const recheck = await recheckViaMac(website, sshArgs)
     results.push({ name, website, ...recheck })
   }
 

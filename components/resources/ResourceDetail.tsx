@@ -51,6 +51,7 @@ import { recordSearchContact } from '@/lib/analytics/search-journey'
 import { analytics } from '@/lib/analytics/queue'
 import { buildResourceSchema } from '@/lib/seo/resource-schema'
 import { serializeJsonLd } from '@/lib/utils/structured-data'
+import { safeHttpUrl } from '@/lib/utils/safe-url'
 import {
   getResourceServiceArea,
   getServiceAreaHeading,
@@ -204,7 +205,9 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
   const hasServices = Boolean(resource.services_offered && resource.services_offered.length > 0)
   // Grid rows for the main column; the contact/location aside follows the header on phones.
   const mainAreas = ['head', 'details', ...(hasServices ? ['services'] : []), 'meta']
-  const hasSecondaryActions = showDirections || Boolean(resource.website) || Boolean(resource.email)
+  // Only absolute http(s) links are rendered (B105).
+  const website = safeHttpUrl(resource.website)
+  const hasSecondaryActions = showDirections || Boolean(website) || Boolean(resource.email)
 
   // Check admin status
   useEffect(() => {
@@ -472,15 +475,15 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
                         Directions
                       </Button>
                     )}
-                    {resource.website && (
+                    {website && (
                       <Button
                         component="a"
-                        href={resource.website}
+                        href={website}
                         target="_blank"
                         rel="noopener noreferrer"
                         variant={resource.phone || showDirections ? 'outlined' : 'contained'}
                         startIcon={<WebsiteIcon />}
-                        title={`Visit ${resource.website}`}
+                        title={`Visit ${website}`}
                         onClick={handleWebsiteClick}
                         sx={{ flex: '1 1 0', minWidth: 120, minHeight: 44 }}
                       >
@@ -506,12 +509,12 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
                     ? 'Appointment required. Contact this organization to arrange a visit.'
                     : 'Ask about appointments, eligibility, and availability before visiting.'}
                 </Typography>
-                {(resource.website || resource.email) && (
+                {(website || resource.email) && (
                   <Stack spacing={0.5}>
-                    {resource.website && (
+                    {website && (
                       <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0 }}>
                         <MuiLink
-                          href={resource.website}
+                          href={website}
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={handleWebsiteClick}
@@ -519,7 +522,7 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
                           underline="hover"
                           sx={{ overflowWrap: 'anywhere' }}
                         >
-                          {getWebsiteLabel(resource.website)}
+                          {getWebsiteLabel(website)}
                         </MuiLink>
                       </Typography>
                     )}
@@ -732,10 +735,10 @@ export function ResourceDetail({ resource }: ResourceDetailProps) {
                   '. Contact the organization to confirm current details.'
                 : 'Check date unavailable. Contact the organization to confirm current details.'}
           </Typography>
-          {resource.website && (
+          {website && (
             <MuiLink
               onClick={handleWebsiteClick}
-              href={resource.website}
+              href={website}
               target="_blank"
               rel="noopener noreferrer"
               variant="body2"

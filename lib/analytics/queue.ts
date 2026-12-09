@@ -284,10 +284,13 @@ class AnalyticsQueue {
   private flushSync(): void {
     if (this.queue.length === 0) return
 
-    const batch = this.queue.splice(0)
-
-    // Use sendBeacon for synchronous unload
-    if ('sendBeacon' in navigator) {
+    // Use sendBeacon for synchronous unload, in batches the server accepts (B099).
+    if (!('sendBeacon' in navigator)) {
+      this.queue.splice(0)
+      return
+    }
+    while (this.queue.length > 0) {
+      const batch = this.queue.splice(0, this.maxBatchSize)
       const blob = new Blob([JSON.stringify(batch)], {
         type: 'application/json',
       })

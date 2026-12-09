@@ -103,8 +103,8 @@ pm2 restart reentry-map-prod
 # Stop
 pm2 stop reentry-map-prod
 
-# Start (if stopped)
-pm2 start ecosystem.config.js
+# Start (if stopped); the apps listen on 127.0.0.1 only (Apache proxies to them)
+pm2 start /home/reentrymap/ecosystem.config.js --only reentry-map-prod
 
 # View logs (live)
 pm2 logs reentry-map-prod
@@ -130,7 +130,7 @@ module.exports = {
       name: 'reentry-map-prod',
       cwd: '/home/reentrymap/reentry-map-prod',
       script: 'node_modules/next/dist/bin/next',
-      args: 'start -p 3007',
+      args: 'start -p 3007 -H 127.0.0.1', // loopback only; Apache proxies here
       instances: 1,
       exec_mode: 'cluster',
       autorestart: true,

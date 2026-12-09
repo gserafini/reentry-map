@@ -3,6 +3,7 @@ import { checkAdminAuth } from '@/lib/utils/admin-auth'
 import { sql } from '@/lib/db/client'
 import { VerificationAgent } from '@/lib/ai-agents/verification-agent'
 import { getAISystemStatus } from '@/lib/api/settings'
+import { safeHttpUrl } from '@/lib/utils/safe-url'
 import type { ResourceSuggestion } from '@/lib/types/database'
 import {
   buildNonPhysicalCoverageKey,
@@ -205,6 +206,19 @@ export async function POST(request: NextRequest) {
           continue
         }
 
+        const rawWebsite = typeof r.website === 'string' ? r.website.trim() : ''
+        const website = rawWebsite ? safeHttpUrl(rawWebsite) : null
+        if (rawWebsite && !website) {
+          results.errors++
+          results.error_details.push(`${name}: website must be an http(s) URL`)
+          results.verification_results.push({
+            name,
+            status: 'error',
+            error: 'website must be an http(s) URL',
+          })
+          continue
+        }
+
         if (
           requiresStreetAddress(addressType) &&
           !hasPlausibleStreetAddress(address, city, state)
@@ -335,7 +349,7 @@ export async function POST(request: NextRequest) {
               ${state},
               ${r.zip || r.zip_code || null},
               ${r.phone || null},
-              ${r.website || null},
+              ${website},
               ${r.email || null},
               ${r.description || null},
               ${r.latitude || null},

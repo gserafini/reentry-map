@@ -116,14 +116,14 @@ export function SignUpFormNextAuth({
       <TextField
         label="Password"
         type={showPassword ? 'text' : 'password'}
-        placeholder="At least 8 characters"
+        placeholder="At least 12 characters"
         required
         fullWidth
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         variant="outlined"
         size={minimal ? 'small' : 'medium'}
-        helperText="Minimum 8 characters"
+        helperText="At least 12 characters. A short phrase works well."
         slotProps={{
           input: {
             endAdornment: (

@@ -50,8 +50,18 @@ export default function AboutPage() {
       </Typography>
       <Typography color="text.secondary" paragraph>
         To suggest a resource, use the submission form. To correct a listing, open that listing and
-        choose Report. Reports are reviewed privately before a listing changes. Please leave out
-        personal or medical information.
+        choose Report a problem. Reports are reviewed privately before a listing changes. Please
+        leave out personal or medical information.
+      </Typography>
+      <Typography variant="h2" sx={{ fontSize: '1.5rem', fontWeight: 700, mt: 4, mb: 1 }}>
+        Privacy
+      </Typography>
+      <Typography color="text.secondary" paragraph>
+        To show services near you, Reentry Map estimates your city from your internet connection.
+        Before that lookup, the last part of your network address is removed, and only the shortened
+        address is sent to the location service ipapi.co. You can also type a city, or let your
+        browser share your location. Usage statistics are off unless you turn them on at the bottom
+        of any page.
       </Typography>
       <Stack
         direction={{ xs: 'column', sm: 'row' }}

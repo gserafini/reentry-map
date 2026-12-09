@@ -3,10 +3,12 @@ import { randomInt } from 'node:crypto'
  * POST /api/auth/otp/send
  *
  * Sends a phone OTP via Twilio
- * Creates entry in phone_otps table with 10-minute expiry
+ * Stores a keyed hash of a 10-minute code in phone_otps; earlier codes for the phone expire.
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { isSMSAuthEnabled } from '@/lib/api/settings'
+import { hashOtp, OTP_DAILY_SENDS_GLOBAL, OTP_DAILY_SENDS_PER_PHONE } from '@/lib/auth/otp'
 import { Pool } from 'pg'
 
 // Database connection (lazy initialization)
@@ -83,49 +85,78 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid US phone number format' }, { status: 400 })
     }
 
-    // Check for recent OTP (rate limiting - 1 per 60 seconds)
-    const { rows: recentOtps } = await getPool().query(
-      `SELECT id FROM phone_otps
-       WHERE phone = $1
-         AND created_at > NOW() - INTERVAL '60 seconds'
-       LIMIT 1`,
+    // The admin SMS switch is enforced on the server, not only in the UI (B102).
+    if (!(await isSMSAuthEnabled())) {
+      return NextResponse.json({ error: 'Phone sign-in is not available' }, { status: 503 })
+    }
+
+    const twilioConfigured = Boolean(
+      process.env.TWILIO_ACCOUNT_SID &&
+      process.env.TWILIO_AUTH_TOKEN &&
+      process.env.TWILIO_PHONE_NUMBER
+    )
+    if (!twilioConfigured && process.env.NODE_ENV !== 'development') {
+      return NextResponse.json({ error: 'SMS service not configured' }, { status: 503 })
+    }
+
+    // Durable limits in Postgres: one code a minute and OTP_DAILY_SENDS_PER_PHONE a day per
+    // phone (B097), and a site-wide daily SMS ceiling (B102).
+    const { rows: countRows } = await getPool().query<{
+      recent: number
+      phone_day: number
+      global_day: number
+    }>(
+      `SELECT
+         count(*) FILTER (WHERE phone = $1 AND created_at > NOW() - INTERVAL '60 seconds')::int AS recent,
+         count(*) FILTER (WHERE phone = $1)::int AS phone_day,
+         count(*)::int AS global_day
+       FROM phone_otps
+       WHERE created_at > NOW() - INTERVAL '24 hours'`,
       [normalizedPhone]
     )
-
-    if (recentOtps.length > 0) {
+    const counts = countRows[0] ?? { recent: 0, phone_day: 0, global_day: 0 }
+    if (counts.recent > 0) {
       return NextResponse.json(
         { error: 'Please wait 60 seconds before requesting another code' },
         { status: 429 }
       )
     }
+    if (counts.phone_day >= OTP_DAILY_SENDS_PER_PHONE) {
+      return NextResponse.json(
+        { error: 'Too many codes for this number today. Please try again tomorrow.' },
+        { status: 429 }
+      )
+    }
+    if (counts.global_day >= OTP_DAILY_SENDS_GLOBAL) {
+      return NextResponse.json(
+        { error: 'Phone sign-in is not available right now. Please try again later.' },
+        { status: 429 }
+      )
+    }
 
-    // Generate OTP
     const code = generateOtp()
 
-    // Store OTP in database (expires in 10 minutes)
+    // Only the newest code can be used: expire earlier unused codes (B097), and keep
+    // just a keyed hash of the new one (B103). Old rows are purged after the cap window.
     await getPool().query(
-      `INSERT INTO phone_otps (phone, code, expires_at)
-       VALUES ($1, $2, NOW() + INTERVAL '10 minutes')`,
-      [normalizedPhone, code]
+      `UPDATE phone_otps SET expires_at = NOW()
+       WHERE phone = $1 AND verified = false AND expires_at > NOW()`,
+      [normalizedPhone]
     )
+    await getPool().query(
+      `INSERT INTO phone_otps (phone, code_hash, expires_at)
+       VALUES ($1, $2, NOW() + INTERVAL '10 minutes')`,
+      [normalizedPhone, hashOtp(normalizedPhone, code)]
+    )
+    await getPool().query(`DELETE FROM phone_otps WHERE created_at < NOW() - INTERVAL '2 days'`)
 
-    // Check if Twilio is configured
-    if (
-      !process.env.TWILIO_ACCOUNT_SID ||
-      !process.env.TWILIO_AUTH_TOKEN ||
-      !process.env.TWILIO_PHONE_NUMBER
-    ) {
-      // Development mode - return code in response
-      if (process.env.NODE_ENV === 'development') {
-        return NextResponse.json({
-          success: true,
-          message: 'Verification code sent (dev mode)',
-          // Only include code in development
-          devCode: code,
-        })
-      }
-
-      return NextResponse.json({ error: 'SMS service not configured' }, { status: 503 })
+    if (!twilioConfigured) {
+      // Development only (checked above): return the code instead of texting it.
+      return NextResponse.json({
+        success: true,
+        message: 'Verification code sent (dev mode)',
+        devCode: code,
+      })
     }
 
     // Send SMS via Twilio

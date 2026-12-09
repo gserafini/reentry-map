@@ -1,5 +1,6 @@
 import { sql } from '@/lib/db/client'
 import type { AppSettings, FeatureFlags, AISystemStatus } from '@/lib/types/settings'
+import { appSettingsUpdateSchema, type AppSettingsUpdate } from '@/lib/validation/app-settings'
 
 /**
  * Get application settings (feature flags, config)
@@ -70,9 +71,16 @@ export async function getAISystemStatus(): Promise<AISystemStatus> {
  * Update app settings (admin only)
  */
 export async function updateAppSettings(
-  updates: Partial<Omit<AppSettings, 'id' | 'created_at' | 'updated_at'>>
+  rawUpdates: AppSettingsUpdate
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    // Defence in depth: only allowlisted toggle columns ever reach the UPDATE.
+    const parsed = appSettingsUpdateSchema.safeParse(rawUpdates)
+    if (!parsed.success) {
+      return { success: false, error: 'Invalid settings update' }
+    }
+    const updates = parsed.data
+
     // Get current settings to update
     const rows = await sql<{ id: string }[]>`SELECT id FROM app_settings LIMIT 1`
     const current = rows[0]
@@ -87,9 +95,6 @@ export async function updateAppSettings(
     return { success: true }
   } catch (error) {
     console.error('Error in updateAppSettings:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    }
+    return { success: false, error: 'Failed to update settings' }
   }
 }
