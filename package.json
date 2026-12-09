@@ -19,6 +19,7 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
+    "test:journeys": "playwright test -c playwright.journeys.config.ts",
     "test:a11y": "playwright test e2e/accessibility.spec.ts",
     "test:a11y:ui": "playwright test e2e/accessibility.spec.ts --ui",
     "dev:check": "bash scripts/check-dev-compile.sh",
