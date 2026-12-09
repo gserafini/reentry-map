@@ -1,19 +1,46 @@
 /**
- * GET /data/resources.json?lat=&lng=&distance=&categories=&search=&city=&state=&tags=&page=
+ * GET /data/resources.json?near=&lat=&lng=&distance=&categories=&search=&city=&state=&tags=&page=
  * The same search as /resources, as compact JSON for AI agents and other programs (I059).
+ * `near` takes a place name ("Benicia, CA", a county or a ZIP) so agents need not guess coordinates.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { getResources, getResourcesCount } from '@/lib/api/resources'
 import { buildResourcesQueryOptions, type ResourcesPageSearchParams } from '@/app/resources/params'
 import { parsePageNumber } from '@/lib/utils/pagination'
-import { buildPublicListing, PUBLIC_SITE } from '@/lib/public-data/listing'
+import { buildPublicListing, PUBLIC_SITE, LISTING_CAVEAT } from '@/lib/public-data/listing'
+import { DEFAULT_RADIUS_MILES, resolvePlaceName } from '@/lib/public-data/place'
 
 const PAGE_SIZE = 20
+const HEADERS = {
+  'Cache-Control': 'public, max-age=300, s-maxage=900',
+  'Access-Control-Allow-Origin': '*',
+  'X-Robots-Tag': 'noindex',
+}
 
 export async function GET(request: NextRequest) {
-  const params = Object.fromEntries(
-    request.nextUrl.searchParams.entries()
-  ) as ResourcesPageSearchParams
+  const searchParams = new URLSearchParams(request.nextUrl.searchParams)
+  let place: { label: string; latitude: number; longitude: number; distance: number } | null = null
+  const near = searchParams.get('near')
+  if (near && !searchParams.get('lat')) {
+    const found = await resolvePlaceName(near)
+    if (!found) {
+      return NextResponse.json(
+        {
+          error: `Place not found: "${near}". Try "City, ST" (for example "Benicia, CA"), a county or a ZIP code.`,
+        },
+        { status: 400, headers: HEADERS }
+      )
+    }
+    const distance = Number(searchParams.get('distance')) || DEFAULT_RADIUS_MILES
+    place = { label: found.label, latitude: found.latitude, longitude: found.longitude, distance }
+    searchParams.delete('near')
+    searchParams.set('lat', String(found.latitude))
+    searchParams.set('lng', String(found.longitude))
+    searchParams.set('distance', String(distance))
+    searchParams.set('locationName', found.label)
+  }
+
+  const params = Object.fromEntries(searchParams.entries()) as ResourcesPageSearchParams
   const query = buildResourcesQueryOptions(params)
   const page = parsePageNumber(params.page)
   const [rows, count] = await Promise.all([
@@ -24,11 +51,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Resources could not be loaded' }, { status: 500 })
   }
   const total = count.data || 0
-  const next = new URLSearchParams(request.nextUrl.searchParams)
+  const next = new URLSearchParams(searchParams)
   next.set('page', String(page + 1))
   return NextResponse.json(
     {
       query: Object.fromEntries(request.nextUrl.searchParams.entries()),
+      ...(place ? { place } : {}),
       total,
       page,
       pageSize: PAGE_SIZE,
@@ -49,19 +77,14 @@ export async function GET(request: NextRequest) {
             state: listing.location.state,
             summary: listing.location.summary,
           },
+          hours: listing.hours,
+          lastReviewed: listing.lastReviewed,
           builtForPeopleWithRecords: listing.builtForPeopleWithRecords,
         }
       }),
       next: page * PAGE_SIZE < total ? `${PUBLIC_SITE}/data/resources.json?${next}` : null,
-      caveat:
-        'Availability, hours and eligibility can change. Contact the organization before traveling.',
+      caveat: LISTING_CAVEAT,
     },
-    {
-      headers: {
-        'Cache-Control': 'public, max-age=300, s-maxage=900',
-        'Access-Control-Allow-Origin': '*',
-        'X-Robots-Tag': 'noindex',
-      },
-    }
+    { headers: HEADERS }
   )
 }

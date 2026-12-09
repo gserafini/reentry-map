@@ -1,6 +1,6 @@
 import { parsePageNumber } from '@/lib/utils/pagination'
 import { Container, Typography, Alert } from '@mui/material'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import {
   getResources,
   getCategoryCounts,
@@ -9,6 +9,7 @@ import {
 } from '@/lib/api/resources'
 import { getCityPageData } from '@/lib/api/seo-pages'
 import { ResultsExplorer } from '@/components/search/ResultsExplorer'
+import { findTown, nearbySearchUrl } from '@/lib/public-data/place'
 import { BreadcrumbList, CollectionPage, ItemList } from '@/components/seo/StructuredData'
 import { parseStateSlug, parseCitySlug, generateCityUrl, generateStateUrl } from '@/lib/utils/urls'
 import { buildResourcesQueryOptions, type ResourcesPageSearchParams } from '@/app/resources/params'
@@ -26,7 +27,12 @@ export default async function CityPage({ params, searchParams }: CityPageProps) 
   const state = parseStateSlug(route.state)
   const city = parseCitySlug(route.city)
   const page = await getCityPageData(city, state)
-  if (!page) notFound()
+  if (!page) {
+    // A real town with no listings of its own: show the services near it instead of a 404.
+    const town = await findTown(city, state)
+    if (town) redirect(nearbySearchUrl(town))
+    notFound()
+  }
   const filters = await searchParams
   const currentPage = parsePageNumber(filters.page)
   const query = buildResourcesQueryOptions({

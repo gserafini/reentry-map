@@ -29,6 +29,8 @@ vi.mock('@/lib/api/resources', () => ({
   getResources: mocks.list,
   getResourcesCount: mocks.count,
 }))
+const places = vi.hoisted(() => ({ suggest: vi.fn() }))
+vi.mock('@/lib/server/place-search', () => ({ suggestPlaces: places.suggest }))
 
 import { GET as listingGET } from '@/app/data/listings/[file]/route'
 import { GET as searchGET } from '@/app/data/resources.json/route'
@@ -112,6 +114,74 @@ describe('agent data endpoints (I059)', () => {
         categories: ['food'],
       })
     )
+  })
+
+  it('searches near a place name, so agents need not guess coordinates', async () => {
+    places.suggest.mockResolvedValue([
+      {
+        id: 'place:0605290',
+        label: 'Benicia, CA',
+        kind: 'place',
+        state: 'CA',
+        latitude: 38.07,
+        longitude: -122.16,
+      },
+    ])
+    const res = await searchGET(
+      new NextRequest(
+        'https://reentrymap.org/data/resources.json?near=Benicia%2C%20CA&categories=id-documents'
+      )
+    )
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.place).toMatchObject({
+      label: 'Benicia, CA',
+      latitude: 38.07,
+      longitude: -122.16,
+      distance: 25,
+    })
+    expect(mocks.count).toHaveBeenCalledWith(
+      expect.objectContaining({
+        latitude: 38.07,
+        longitude: -122.16,
+        radius_miles: 25,
+        categories: ['id-documents'],
+      })
+    )
+    expect(body.next === null || body.next.includes('lat=38.07')).toBe(true)
+  })
+
+  it('says how to fix a place name it cannot find', async () => {
+    places.suggest.mockResolvedValue([])
+    const res = await searchGET(
+      new NextRequest('https://reentrymap.org/data/resources.json?near=Nowhereville')
+    )
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/City, ST|ZIP/)
+  })
+
+  it('includes hours and the review date in search results', async () => {
+    mocks.list.mockResolvedValue({
+      data: [
+        {
+          ...listing,
+          hours: { monday: '9:00 AM - 5:00 PM' },
+          last_verified_at: '2026-12-05T20:00:00Z',
+          timezone: 'America/Los_Angeles',
+        },
+      ],
+      error: null,
+    })
+    const res = await searchGET(
+      new NextRequest('https://reentrymap.org/data/resources.json?state=CA')
+    )
+    const [first] = (await res.json()).results
+    expect(first.hours).toEqual({
+      byDay: { monday: '9:00 AM - 5:00 PM' },
+      text: null,
+      confirmed: true,
+    })
+    expect(first.lastReviewed).toBe('2026-12-05')
   })
 
   it('publishes llms.txt pointing agents at the sitemap and data endpoints', async () => {
