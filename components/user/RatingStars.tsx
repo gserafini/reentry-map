@@ -87,6 +87,9 @@ export function RatingStars({
 
     if (!user || newValue === null || readOnly) return
 
+    // The stars are disabled while saving, so they miss the pointer leaving; clear the hover
+    // here or the caption stays on "Click to rate" (found by journey J9).
+    setHoverRating(null)
     setLoading(true)
 
     try {
