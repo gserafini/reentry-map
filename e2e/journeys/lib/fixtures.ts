@@ -118,6 +118,15 @@ export class Journey {
       `${slug(this.info.title)}-${String(++this.seq).padStart(2, '0')}-${slug(label)}.jpg`
     )
     try {
+      // Let drawers, dialogs and fades finish: persona reviewers judge these images, and a
+      // half-open drawer once read as a layout bug (first persona pass, 2026-12-09).
+      await page
+        .waitForFunction(
+          () => document.getAnimations().every((a) => a.playState !== 'running'),
+          undefined,
+          { timeout: 2000 }
+        )
+        .catch(() => undefined)
       await page.screenshot({
         path: file,
         type: 'jpeg',
