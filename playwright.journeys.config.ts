@@ -14,6 +14,8 @@ import { defineConfig, devices } from '@playwright/test'
 const stamp = new Date().toISOString().replace(/[:.]/g, '-')
 // Set once in the main process; workers inherit it, so every part of a run shares one folder.
 process.env.JOURNEY_OUTPUT_DIR ||= `/home/reentrymap/journey-runs/${stamp}`
+// One marker per run for everything the writing journeys create ("QA journey <run id> ...").
+process.env.JOURNEY_RUN_ID ||= stamp.replace(/\..*$/, '').replace(/[^0-9TZ]/g, '')
 const outputDir = process.env.JOURNEY_OUTPUT_DIR
 const baseURL = (process.env.JOURNEY_BASE_URL || 'http://127.0.0.1:3009').replace(/\/+$/, '')
 
