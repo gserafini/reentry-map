@@ -12,7 +12,7 @@ import {
   OUTPUT_DIR,
 } from './env'
 
-export type CheckStatus = 'pass' | 'fail' | 'skip'
+export type CheckStatus = 'pass' | 'fail' | 'skip' | 'known'
 export interface CheckRecord {
   journey: string
   test: string
