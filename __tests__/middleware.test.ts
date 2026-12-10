@@ -546,53 +546,23 @@ describe('middleware', () => {
 
   describe('usage counts (F039)', () => {
     const visitor = { 'x-forwarded-for': '203.0.113.9', 'user-agent': 'Mozilla/5.0' }
-    const event = () => ({ waitUntil: vi.fn() })
     beforeEach(() => usage.send.mockClear())
 
-    it('counts a page load as its route pattern, after the response', async () => {
-      const e = event()
-      middleware(
-        createMockRequest('/ca/benicia', 'GET', { ...visitor, 'sec-fetch-dest': 'document' }),
-        e as never
-      )
-      expect(e.waitUntil).toHaveBeenCalledTimes(1)
-      await e.waitUntil.mock.calls[0][0]
-      expect(usage.send).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ route: '/ca/[city]' })
-      )
-    })
-
-    it('adds a category-only search count on results pages', async () => {
-      const e = event()
-      middleware(
-        createMockRequest(
-          '/resources',
-          'GET',
-          { ...visitor, rsc: '1' },
-          'https://reentrymap.org/resources?categories=food&lat=38&lng=-122&search=bed+tonight'
-        ),
-        e as never
-      )
-      await e.waitUntil.mock.calls[0][0]
-      expect(usage.send).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ name: 'search', data: { category: 'food', place: 'nearby' } })
-      )
-      expect(JSON.stringify(usage.send.mock.calls)).not.toContain('bed')
-    })
-
-    it('counts nothing for prefetches, staff pages, our own server or Do Not Track', () => {
-      for (const [path, headers] of [
-        ['/ca/benicia', { ...visitor, rsc: '1', 'next-router-prefetch': '1' }],
-        ['/admin/resources', { ...visitor, 'sec-fetch-dest': 'document' }],
-        ['/ca/benicia', { 'x-forwarded-for': '127.0.0.1', 'sec-fetch-dest': 'document' }],
-        ['/ca/benicia', { ...visitor, 'sec-fetch-dest': 'document', dnt: '1' }],
-      ] as const) {
-        const e = event()
-        middleware(createMockRequest(path, 'GET', headers as Record<string, string>), e as never)
-        expect(e.waitUntil).not.toHaveBeenCalled()
+    it('never counts page requests itself: page views come from the browser, so scrapers that run no script are not counted', () => {
+      for (const headers of [
+        { ...visitor, 'sec-fetch-dest': 'document' },
+        { ...visitor, rsc: '1' },
+      ]) {
+        middleware(
+          createMockRequest(
+            '/resources',
+            'GET',
+            headers,
+            'https://reentrymap.org/resources?categories=food'
+          )
+        )
       }
+      expect(usage.send).not.toHaveBeenCalled()
     })
   })
 })

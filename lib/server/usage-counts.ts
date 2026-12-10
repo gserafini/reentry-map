@@ -13,7 +13,8 @@
  * UTC day with a key only this site has, so a phone cannot be linked from one day to the next and
  * Umami looks up no place. Nothing at all for staff pages, our own server (journey tests, checks)
  * or a browser that asks not to be tracked (Do Not Track or Global Privacy Control). If Umami is
- * down, nothing breaks: the count is lost. Server to server only; no script reaches the browser.
+ * down, nothing breaks: the count is lost. Our own page code reports page views and taps to our own
+ * /api/usage (so scrapers that never run the page are not counted); only this server talks to Umami.
  */
 import { CATEGORIES } from '@/lib/utils/categories'
 

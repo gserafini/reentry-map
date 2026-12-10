@@ -1,20 +1,41 @@
 /**
- * Count one named tap (Call, Directions, ...) through our own site (F039). Sends only the name;
- * the server turns it into an anonymous count. Honors Do Not Track and Global Privacy Control.
+ * Browser side of our anonymous usage counts (F039): named taps (Call, Directions, ...) and page
+ * views, sent only to our own site (/api/usage), which turns them into anonymous counts. No
+ * third-party script. Page views come from the browser so that scrapers that fetch pages without
+ * running them are not counted (as with Google Analytics). Honors Do Not Track and Global Privacy
+ * Control, and counts nothing from automated browsers (navigator.webdriver).
  */
 import type { UsageTap } from '@/lib/server/usage-counts'
 
-export function countTap(name: UsageTap): void {
-  if (typeof navigator === 'undefined') return
-  const nav = navigator as Navigator & { globalPrivacyControl?: boolean }
-  if (nav.doNotTrack === '1' || nav.globalPrivacyControl === true) return
+type PrivacyNavigator = Navigator & { globalPrivacyControl?: boolean }
+
+function mayCount(nav: PrivacyNavigator): boolean {
+  return !(nav.doNotTrack === '1' || nav.globalPrivacyControl === true || nav.webdriver === true)
+}
+
+function send(nav: PrivacyNavigator, data: Record<string, string>): void {
   try {
-    const body = new Blob([JSON.stringify({ name })], { type: 'application/json' })
+    const body = new Blob([JSON.stringify(data)], { type: 'application/json' })
     if (typeof nav.sendBeacon === 'function' && nav.sendBeacon('/api/usage', body)) return
     void fetch('/api/usage', { method: 'POST', body, keepalive: true }).catch(() => undefined)
   } catch {
     // A lost count never matters to the visitor.
   }
+}
+
+export function countTap(name: UsageTap): void {
+  if (typeof navigator === 'undefined') return
+  const nav = navigator as PrivacyNavigator
+  if (!mayCount(nav)) return
+  send(nav, { name })
+}
+
+/** One page view: the page (path and query, read only by our server) and, on arrival, the referring page. */
+export function countPageView(page: string, referrer: string): void {
+  if (typeof navigator === 'undefined') return
+  const nav = navigator as PrivacyNavigator
+  if (!mayCount(nav)) return
+  send(nav, { page, referrer })
 }
 
 /** Browser-storage keys the retired opt-in tracker (removed 2026-12-09) left behind. */

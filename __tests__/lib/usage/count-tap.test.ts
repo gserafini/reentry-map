@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { countTap, retireOldAnalyticsStorage } from '@/lib/analytics/usage-taps'
+import { countPageView, countTap, retireOldAnalyticsStorage } from '@/lib/analytics/usage-taps'
 
 describe('countTap (browser side, F039)', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -49,5 +49,38 @@ describe('retireOldAnalyticsStorage', () => {
       throw new Error('blocked')
     })
     expect(() => retireOldAnalyticsStorage()).not.toThrow()
+  })
+})
+
+describe('countPageView (browser side, F039)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  // jsdom's Blob has no text(); read it the way a browser page would.
+  const sent = (beacon: ReturnType<typeof vi.fn>) =>
+    new Promise<unknown>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(JSON.parse(String(reader.result)))
+      reader.readAsText((beacon.mock.calls[0] as unknown as [string, Blob])[1])
+    })
+
+  it('sends the page and the referring page to our own site only', async () => {
+    const beacon = vi.fn(() => true)
+    vi.stubGlobal('navigator', { ...navigator, sendBeacon: beacon, webdriver: false })
+    countPageView('/ca/benicia', 'https://www.google.com/')
+    expect(beacon).toHaveBeenCalledTimes(1)
+    expect((beacon.mock.calls[0] as unknown as [string])[0]).toBe('/api/usage')
+    expect(await sent(beacon)).toEqual({ page: '/ca/benicia', referrer: 'https://www.google.com/' })
+  })
+
+  it('sends nothing for Do Not Track, Global Privacy Control or an automated browser', () => {
+    const beacon = vi.fn(() => true)
+    for (const extra of [
+      { doNotTrack: '1' },
+      { globalPrivacyControl: true },
+      { webdriver: true },
+    ]) {
+      vi.stubGlobal('navigator', { ...navigator, sendBeacon: beacon, webdriver: false, ...extra })
+      countPageView('/ca/benicia', '')
+    }
+    expect(beacon).not.toHaveBeenCalled()
   })
 })

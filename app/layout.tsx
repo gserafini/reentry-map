@@ -5,6 +5,8 @@ import { env } from '@/lib/env'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/config'
 import { Providers } from './providers'
+import { Suspense } from 'react'
+import { UsagePageViews } from '@/components/analytics/UsagePageViews'
 import { ClientAppBar } from '@/components/layout/ClientAppBar'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { MapProviderProvider } from '@/components/map/MapProviderContext'
@@ -89,6 +91,12 @@ export default async function RootLayout({
         <Providers>
           <MapProviderProvider config={getMapProviderConfig()}>
             {isAdmin && <AdminStatusBar />}
+            {/* Anonymous page-view counts (F039); staff browsing is not counted. */}
+            {!isAdmin && (
+              <Suspense fallback={null}>
+                <UsagePageViews />
+              </Suspense>
+            )}
             <Box
               sx={{
                 display: 'flex',

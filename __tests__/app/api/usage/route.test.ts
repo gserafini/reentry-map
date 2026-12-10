@@ -58,4 +58,45 @@ describe('POST /api/usage (named taps, F039)', () => {
     await POST(tap({ name: 'call' }, { 'x-forwarded-for': '127.0.0.1' }))
     expect(mocks.send).not.toHaveBeenCalled()
   })
+
+  it('counts a page view the browser reports, as its route pattern and the referring site only', async () => {
+    const res = await POST(
+      tap({ page: '/ca/benicia?x=1', referrer: 'https://www.google.com/search?q=reentry+help' })
+    )
+    expect(res.status).toBe(204)
+    expect(await res.text()).toBe('')
+    expect(mocks.send).toHaveBeenCalledTimes(1)
+    const hit = (mocks.send.mock.calls[0] as unknown as [unknown, Record<string, unknown>])[1]
+    expect(hit).toMatchObject({ route: '/ca/[city]', referrer: 'https://www.google.com' })
+    expect(hit.name).toBeUndefined()
+    expect(JSON.stringify(hit)).not.toMatch(/benicia|reentry\+help|x=1/)
+  })
+
+  it('adds a category-only search count when a results page is viewed', async () => {
+    await POST(tap({ page: '/resources?categories=food&lat=38&lng=-122&search=bed+tonight' }))
+    expect(mocks.send).toHaveBeenCalledTimes(2)
+    expect(mocks.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        route: '/resources',
+        name: 'search',
+        data: { category: 'food', place: 'nearby' },
+      })
+    )
+    expect(JSON.stringify(mocks.send.mock.calls)).not.toMatch(/bed|tonight|38|-122/)
+  })
+
+  it('counts no page view for staff pages, other sites, or our own server', async () => {
+    expect((await POST(tap({ page: '/admin/resources' }))).status).toBe(204)
+    expect(
+      (await POST(tap({ page: '/ca/benicia' }, { 'x-forwarded-for': '127.0.0.1' }))).status
+    ).toBe(204)
+    expect((await POST(tap({ page: '/ca/benicia' }, { dnt: '1' }))).status).toBe(204)
+    expect(mocks.send).not.toHaveBeenCalled()
+    expect((await POST(tap({ page: 'https://example.com/ca/benicia' }))).status).toBe(400)
+    expect((await POST(tap({ page: '//example.com/ca/benicia' }))).status).toBe(400)
+    expect((await POST(tap({ page: '/' + 'a'.repeat(3000) }))).status).toBe(400)
+    expect((await POST(tap({}))).status).toBe(400)
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
 })
