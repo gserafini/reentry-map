@@ -3,8 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { ResourceCard } from '@/components/resources/ResourceCard'
 import { ResourceDetail } from '@/components/resources/ResourceDetail'
-import { recordSearchContact } from '@/lib/analytics/search-journey'
-import { analytics } from '@/lib/analytics/queue'
+import { countTap } from '@/lib/analytics/usage-taps'
 import ResourceList from '@/components/resources/ResourceList'
 import type { Resource } from '@/lib/types/database'
 
@@ -24,8 +23,7 @@ vi.mock('@/components/user/ReviewsList', () => ({ ReviewsList: () => <div>Review
 vi.mock('@/components/user/ReviewForm', () => ({ ReviewForm: () => null }))
 vi.mock('@/components/user/ReportProblemModal', () => ({ ReportProblemModal: () => null }))
 vi.mock('@/lib/hooks/useAuth', () => ({ useAuth: () => ({ user: null }) }))
-vi.mock('@/lib/analytics/search-journey', () => ({ recordSearchContact: vi.fn() }))
-vi.mock('@/lib/analytics/queue', () => ({ analytics: { track: vi.fn() } }))
+vi.mock('@/lib/analytics/usage-taps', () => ({ countTap: vi.fn() }))
 
 const resource = {
   id: 'r1',
@@ -58,33 +56,26 @@ describe('Resource actionability and honest evidence', () => {
     ['Directions', 'directions'],
     [/^123 Main St/, 'directions'],
     ['Check the organization’s website', 'website'],
-  ] as const)(
-    'records the visible contact link %s using the consent-gated queue',
-    (name, action) => {
-      vi.mocked(analytics.track).mockClear()
-      vi.mocked(recordSearchContact).mockClear()
-      render(<ResourceDetail resource={resource} />)
-      const link = screen.getByRole('link', { name })
-      link.addEventListener('click', (event) => event.preventDefault())
-      fireEvent.click(link)
-      expect(recordSearchContact).toHaveBeenCalledWith(action)
-      expect(analytics.track).toHaveBeenCalledWith('resource_click_' + action, {
-        resource_id: resource.id,
-      })
-    }
-  )
+  ] as const)('counts a tap on the visible contact link %s', (name, action) => {
+    vi.mocked(countTap).mockClear()
+    render(<ResourceDetail resource={resource} />)
+    const link = screen.getByRole('link', { name })
+    link.addEventListener('click', (event) => event.preventDefault())
+    fireEvent.click(link)
+    expect(countTap).toHaveBeenCalledWith(action)
+  })
 
   it('records search contact attempts from the actual result card action', () => {
-    vi.mocked(recordSearchContact).mockClear()
+    vi.mocked(countTap).mockClear()
     render(<ResourceCard resource={resource} />)
     fireEvent.click(screen.getByRole('link', { name: 'Call Help Center' }))
-    expect(recordSearchContact).toHaveBeenCalledWith('call')
+    expect(countTap).toHaveBeenCalledWith('call')
   })
   it('records search contact attempts from the actual detail action', () => {
-    vi.mocked(recordSearchContact).mockClear()
+    vi.mocked(countTap).mockClear()
     render(<ResourceDetail resource={resource} />)
     fireEvent.click(screen.getByRole('link', { name: /^Call/ }))
-    expect(recordSearchContact).toHaveBeenCalledWith('call')
+    expect(countTap).toHaveBeenCalledWith('call')
   })
   it('shows dated check evidence in a result before opening details', () => {
     render(

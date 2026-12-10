@@ -13,7 +13,6 @@ vi.mock('next-auth/react', () => ({
   signOut: vi.fn(),
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
-vi.mock('@/lib/analytics/queue', () => ({ identifyUser: vi.fn(), clearUser: vi.fn() }))
 vi.mock('@/lib/context/LocationContext', () => ({
   LocationProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useUserLocation: () => ({ coordinates: null }),

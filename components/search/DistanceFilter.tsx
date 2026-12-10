@@ -1,7 +1,5 @@
 'use client'
 
-import { recordSearchRefinement } from '@/lib/analytics/search-journey'
-
 import { Box, Slider, Typography, IconButton, Stack } from '@mui/material'
 import { RestartAlt } from '@mui/icons-material'
 import { useSearchParams, usePathname, useRouter } from 'next/navigation'
@@ -25,7 +23,6 @@ export function DistanceFilter({ hasLocation, defaultDistance = 25 }: DistanceFi
   const [distance, setDistance] = useState(queryDistance)
   useEffect(() => setDistance(queryDistance), [queryDistance])
   const updateUrl = useDebouncedCallback((value: number) => {
-    recordSearchRefinement('distance')
     const params = new URLSearchParams(searchParams.toString())
     params.set('distance', String(value))
     params.delete('page')

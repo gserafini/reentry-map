@@ -28,7 +28,6 @@ vi.mock('@/lib/api/suggestions', () => ({
 }))
 import { POST as suggest } from '@/app/api/suggestions/route'
 import { POST as batch } from '@/app/api/resources/suggest-batch/route'
-import { POST as analytics } from '@/app/api/analytics/batch/route'
 const req = (path: string, data: unknown) =>
   new NextRequest('https://reentrymap.org/api/' + path, {
     method: 'POST',
@@ -50,19 +49,6 @@ beforeEach(() => {
     strings.join('').includes('INSERT INTO resource_suggestions') ? [{ id: 'new' }] : []
   )
 })
-// Analytics rows are written with sql(rows, columns) bulk helpers (B099); find the rows
-// passed for the table that has the given column.
-function insertedRows(column: string): Record<string, unknown>[] | undefined {
-  const call = m.sql.mock.calls.find(
-    ([first]) =>
-      Array.isArray(first) &&
-      typeof first[0] === 'object' &&
-      first[0] !== null &&
-      column in (first[0] as object)
-  )
-  return call?.[0] as Record<string, unknown>[] | undefined
-}
-
 describe('public intake boundaries', () => {
   it('ignores public moderation and attribution fields', async () => {
     m.session.mockResolvedValue({ user: { id: 'session-user' } })
@@ -142,59 +128,5 @@ describe('public intake boundaries', () => {
     expect((await batch(req('resources/suggest-batch', { resources: [candidate] }))).status).toBe(
       200
     )
-  })
-  it('strips forged analytics identity from unauthenticated events', async () => {
-    await analytics(
-      req('analytics/batch', [
-        {
-          event: 'page_view',
-          timestamp: new Date().toISOString(),
-          client_timestamp: Date.now(),
-          session_id: 'anon-session',
-          anonymous_id: 'abc',
-          page_path: '/',
-          user_id: '11111111-1111-4111-8111-111111111111',
-          is_admin: true,
-        },
-      ])
-    )
-    await vi.waitFor(() => expect(insertedRows('page_path')).toBeDefined())
-    const [row] = insertedRows('page_path')!
-    expect(row.user_id).toBe(null)
-    expect(row.is_admin).toBe(false)
-  })
-  it('derives analytics identity from session and never changes session ownership on conflict', async () => {
-    const claimed = '11111111-1111-4111-8111-111111111111'
-    const authenticated = '22222222-2222-4222-8222-222222222222'
-    m.session.mockResolvedValue({ user: { id: authenticated, isAdmin: false } })
-    await analytics(
-      req('analytics/batch', [
-        {
-          event: 'page_view',
-          timestamp: new Date().toISOString(),
-          client_timestamp: Date.now(),
-          session_id: 'abc',
-          anonymous_id: 'abc',
-          page_path: '/',
-          user_id: claimed,
-          is_admin: true,
-        },
-      ])
-    )
-    await vi.waitFor(() =>
-      expect(m.sql.mock.calls.some((call) => call[0].join('').includes('analytics_sessions'))).toBe(
-        true
-      )
-    )
-    const [row] = insertedRows('page_path')!
-    expect(row.user_id).toBe(authenticated)
-    expect(Object.values(row)).not.toContain(claimed)
-    expect(row.is_admin).toBe(false)
-    const [sessionRow] = insertedRows('started_at')!
-    expect(sessionRow.user_id).toBe(authenticated)
-    const sessionCall = m.sql.mock.calls.find((call) =>
-      call[0].join('').includes('analytics_sessions')
-    )!
-    expect(sessionCall[0].join('')).not.toContain('DO UPDATE')
   })
 })

@@ -20,12 +20,6 @@ vi.mock('next-auth/react', () => ({
   signOut: (...args: unknown[]) => mockSignOut(...args),
 }))
 
-// Mock analytics
-vi.mock('@/lib/analytics/queue', () => ({
-  identifyUser: vi.fn(),
-  clearUser: vi.fn(),
-}))
-
 describe('useAuth', () => {
   const mockSessionUser = {
     id: 'test-user-id',

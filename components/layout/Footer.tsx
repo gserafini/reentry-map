@@ -2,7 +2,6 @@
 
 import { Box, Container, Typography, Link as MuiLink } from '@mui/material'
 import Link from 'next/link'
-import { AnalyticsPreference } from './AnalyticsPreference'
 
 /**
  * Footer Component
@@ -25,9 +24,6 @@ export function Footer() {
       }}
     >
       <Container maxWidth="lg">
-        <Box sx={{ mb: 2 }}>
-          <AnalyticsPreference />
-        </Box>
         <Box
           sx={{
             display: 'flex',

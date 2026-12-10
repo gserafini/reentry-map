@@ -28,12 +28,10 @@ const RATE_LIMITS: Record<string, { limit: number; windowMs: number }> = {
   '/api/reviews': { limit: 10, windowMs: 60 * 1000 },
   '/api/ratings': { limit: 20, windowMs: 60 * 1000 },
   '/api/resources/suggest-batch': { limit: 5, windowMs: 60 * 1000 },
-  '/api/analytics/batch': { limit: 30, windowMs: 60 * 1000 },
 
   // Public GET endpoints that can trigger network or database work
   '/api/gravatar/check': { limit: 30, windowMs: 60 * 1000 },
   '/api/location/ip': { limit: 30, windowMs: 60 * 1000 },
-  '/api/analytics/health': { limit: 10, windowMs: 60 * 1000 },
 
   // Machine-readable listings and search for AI agents (I059): generous but bounded
   '/data/': { limit: 60, windowMs: 60 * 1000 },
@@ -113,7 +111,7 @@ function addSecurityHeaders(response: NextResponse): NextResponse {
       "font-src 'self' https://fonts.gstatic.com",
       // Workers: Google Maps uses blob workers for WebGL
       "worker-src 'self' blob:",
-      // Connect: self + Google Maps APIs + tiles + analytics
+      // Connect: self + Google Maps APIs + tiles
       "connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com https://maps.googleapis.com",
       // Frame: deny embedding
       "frame-ancestors 'none'",
@@ -210,7 +208,7 @@ export function middleware(request: NextRequest, event?: NextFetchEvent) {
   const isMutatingMethod = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(request.method)
   const isExpensiveGet =
     request.method === 'GET' &&
-    ['/api/gravatar/check', '/api/location/ip', '/api/analytics/health'].some(
+    ['/api/gravatar/check', '/api/location/ip'].some(
       (route) => pathname === route || pathname.startsWith(`${route}/`)
     )
   const isAuthCallback = pathname.startsWith('/api/auth/callback/')

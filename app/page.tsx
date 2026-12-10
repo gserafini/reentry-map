@@ -14,7 +14,6 @@ import { getResources, getResourceCount } from '@/lib/api/resources'
 import { HeroSearch } from '@/components/search/HeroSearch'
 import { LocationUrlSync } from '@/components/search/LocationUrlSync'
 import { ResourceList } from '@/components/resources/ResourceList'
-import { PageViewTracker } from '@/components/analytics/PageViewTracker'
 import { getAllCategories, getCategoryLabel, getCategoryDescription } from '@/lib/utils/categories'
 import { getCategoryIcon, getCategoryColor } from '@/lib/utils/category-icons'
 import { US_STATE_CODE_TO_NAME } from '@/lib/utils/resource-location'
@@ -63,7 +62,6 @@ export default async function HomePage({
 
   return (
     <>
-      <PageViewTracker pageTitle="Home - Find Reentry Resources" />
       <SiteIdentityStructuredData />
       <Suspense fallback={null}>
         <LocationUrlSync />

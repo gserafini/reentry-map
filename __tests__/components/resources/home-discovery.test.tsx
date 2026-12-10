@@ -8,7 +8,6 @@ const { getResources, getResourceCount } = vi.hoisted(() => ({
   getResourceCount: vi.fn(),
 }))
 vi.mock('@/lib/api/resources', () => ({ getResources, getResourceCount }))
-vi.mock('@/components/analytics/PageViewTracker', () => ({ PageViewTracker: () => null }))
 vi.mock('@/components/search/HeroSearch', () => ({ HeroSearch: () => <div>Search form</div> }))
 vi.mock('@/components/search/LocationUrlSync', () => ({ LocationUrlSync: () => null }))
 vi.mock('@/components/resources/ResourceList', () => ({

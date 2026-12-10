@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { countTap } from '@/lib/analytics/usage-taps'
+import { countTap, retireOldAnalyticsStorage } from '@/lib/analytics/usage-taps'
 
 describe('countTap (browser side, F039)', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -17,5 +17,37 @@ describe('countTap (browser side, F039)', () => {
     vi.stubGlobal('navigator', { ...navigator, sendBeacon: beacon, doNotTrack: '1' })
     countTap('call')
     expect(beacon).not.toHaveBeenCalled()
+  })
+})
+
+describe('retireOldAnalyticsStorage', () => {
+  const localKeys = [
+    'analytics_enabled',
+    'analytics_anonymous_id',
+    'analytics_user_id',
+    'analytics_user_role',
+  ]
+  const sessionKeys = ['analytics_session_id', 'reentry-search-journey']
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+    sessionStorage.clear()
+  })
+  it('removes every old key and leaves other keys alone', () => {
+    for (const key of localKeys) localStorage.setItem(key, 'x')
+    for (const key of sessionKeys) sessionStorage.setItem(key, 'x')
+    localStorage.setItem('theme', 'dark')
+    sessionStorage.setItem('other', 'y')
+    retireOldAnalyticsStorage()
+    for (const key of localKeys) expect(localStorage.getItem(key)).toBeNull()
+    for (const key of sessionKeys) expect(sessionStorage.getItem(key)).toBeNull()
+    expect(localStorage.getItem('theme')).toBe('dark')
+    expect(sessionStorage.getItem('other')).toBe('y')
+  })
+  it('does not throw when storage is unavailable', () => {
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    expect(() => retireOldAnalyticsStorage()).not.toThrow()
   })
 })

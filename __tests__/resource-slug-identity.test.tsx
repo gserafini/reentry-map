@@ -30,7 +30,6 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/components/resources/ResourceDetail', () => ({ ResourceDetail: () => null }))
 vi.mock('@/components/seo/StructuredData', () => ({ LocalBusiness: () => null }))
 vi.mock('@/components/navigation/SmartBreadcrumbs', () => ({ SmartBreadcrumbs: () => null }))
-vi.mock('@/components/analytics/ResourceViewTracker', () => ({ ResourceViewTracker: () => null }))
 import Page, { generateMetadata } from '@/app/[state]/[city]/[resource-slug]/page'
 const id = '11111111-1111-4111-8111-111111111111',
   other = '22222222-2222-4222-8222-222222222222'

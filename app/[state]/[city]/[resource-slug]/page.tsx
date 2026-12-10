@@ -14,7 +14,6 @@ import {
   generateResourceUrl,
 } from '@/lib/utils/urls'
 import { SmartBreadcrumbs } from '@/components/navigation/SmartBreadcrumbs'
-import { ResourceViewTracker } from '@/components/analytics/ResourceViewTracker'
 import { getCategoryLabel } from '@/lib/utils/categories'
 import { createOpenGraphImage } from '@/lib/seo/open-graph'
 import { getResourceMetadata } from '@/lib/seo/resource-metadata'
@@ -164,9 +163,6 @@ export default async function ResourcePage({ params }: ResourcePageProps) {
 
   return (
     <>
-      {/* Analytics Tracking */}
-      <ResourceViewTracker resourceId={resource.id} resourceName={resource.name} />
-
       <Container maxWidth="lg" sx={{ pt: { xs: 1.5, md: 3 }, pb: 4 }}>
         {/* Smart Breadcrumbs - adapt based on how user got here */}
         <SmartBreadcrumbs resource={resource} referer={referer} />

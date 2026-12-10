@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useMemo, useRef } from 'react'
 import NextLink from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
@@ -18,11 +18,6 @@ import {
   useTheme,
 } from '@mui/material'
 import { Close, FilterList, ListAlt, MapOutlined } from '@mui/icons-material'
-import {
-  beginSearchJourney,
-  recordSearchRefinement,
-  recordSearchPosition,
-} from '@/lib/analytics/search-journey'
 import { ResourceList } from '@/components/resources/ResourceList'
 import { ResourceMap } from '@/components/map'
 import type { MapFocusRequest } from '@/components/map/ResourceMap'
@@ -80,20 +75,6 @@ export function ResultsExplorer({
         .filter(Boolean)
     ),
   ]
-  const signature = params.toString()
-  const categoryMetric = categories.join(',')
-  const scope = location.city
-    ? 'city'
-    : location.state
-      ? 'state'
-      : location.coordinates
-        ? 'radius'
-        : location.viewportBounds
-          ? 'map'
-          : 'nationwide'
-  useEffect(() => {
-    beginSearchJourney({ scope, category: categoryMetric, results_count: totalCount })
-  }, [signature, pathname, scope, categoryMetric, totalCount])
   const scopedLabel = location.city
     ? `In ${location.label}, including services covering this area`
     : location.state
@@ -221,12 +202,11 @@ export function ResultsExplorer({
               key={'tag-' + tag}
               size="small"
               label={'Tag: ' + tag}
-              onDelete={() => {
-                recordSearchRefinement('clear_filters')
+              onDelete={() =>
                 router.push(
                   changeQuery({ tags: tags.filter((value) => value !== tag).join(',') || null })
                 )
-              }}
+              }
             />
           ))}
           {categories.map((category) => (
@@ -248,13 +228,7 @@ export function ResultsExplorer({
           alignItems: 'start',
         }}
       >
-        <Box
-          onClickCapture={(event) => {
-            const row = (event.target as HTMLElement).closest('[data-result-position]')
-            if (row) recordSearchPosition(Number(row.getAttribute('data-result-position')))
-          }}
-          sx={{ minWidth: 0, display: desktop || view === 'list' ? 'block' : 'none' }}
-        >
+        <Box sx={{ minWidth: 0, display: desktop || view === 'list' ? 'block' : 'none' }}>
           {selectedOutsidePage && (
             <Alert id="selected-map-result" severity="info" sx={{ mb: 2 }}>
               <Typography fontWeight={600}>Selected on map: {selectedOutsidePage.name}</Typography>
@@ -312,7 +286,6 @@ export function ResultsExplorer({
                         component={NextLink}
                         key={radius}
                         href={changeQuery({ distance: String(radius) })}
-                        onClick={() => recordSearchRefinement('expand_area')}
                         size="small"
                         variant="outlined"
                       >
@@ -323,7 +296,6 @@ export function ResultsExplorer({
                   <Button
                     component={NextLink}
                     href={changeQuery({ search: null, categories: null, tags: null })}
-                    onClick={() => recordSearchRefinement('clear_filters')}
                     size="small"
                     variant="outlined"
                   >
@@ -379,7 +351,6 @@ export function ResultsExplorer({
                   size="small"
                   variant="outlined"
                   onClick={() => {
-                    recordSearchRefinement('map_area')
                     const mapParams = new URLSearchParams(params.toString())
                     if (categories.length) mapParams.set('categories', categories.join(','))
                     router.push(

@@ -1,7 +1,5 @@
 'use client'
 
-import { recordSearchRefinement } from '@/lib/analytics/search-journey'
-
 import React from 'react'
 import { getSelectedCategories } from '@/lib/utils/search-filters'
 import {
@@ -55,7 +53,6 @@ export function CategoryFilter({ categoryCounts, defaultExpanded = true }: Categ
   const browsePath = pathname.replace(/\/category\/[^/]+$/, '') || '/resources'
   const resolvedBrowsePath = pathname.startsWith('/category/') ? '/resources' : browsePath
   const handleCategoryToggle = (category: ResourceCategory) => {
-    recordSearchRefinement('category')
     const params = new URLSearchParams(searchParams.toString())
     const next = selectedCategories.includes(category)
       ? selectedCategories.filter((item) => item !== category)

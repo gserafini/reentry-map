@@ -20,12 +20,6 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }))
 
-// Mock analytics
-vi.mock('@/lib/analytics/queue', () => ({
-  identifyUser: vi.fn(),
-  clearUser: vi.fn(),
-}))
-
 describe('ResourceCard', () => {
   const mockResource = {
     id: 'r1',

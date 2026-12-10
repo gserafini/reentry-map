@@ -1,16 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ResourceCard from '@/components/resources/ResourceCard'
-const recordSearchContact = vi.hoisted(() => vi.fn())
-const track = vi.hoisted(() => vi.fn())
+const countTap = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/context/LocationContext', () => ({ useUserLocation: () => ({ coordinates: null }) }))
 vi.mock('@/components/user/FavoriteButton', () => ({ FavoriteButton: () => <button>Save</button> }))
-vi.mock('@/lib/analytics/search-journey', () => ({ recordSearchContact }))
-vi.mock('@/lib/analytics/queue', () => ({ analytics: { track } }))
+vi.mock('@/lib/analytics/usage-taps', () => ({ countTap }))
 describe('resource card contact hierarchy', () => {
   beforeEach(() => {
-    recordSearchContact.mockClear()
-    track.mockClear()
+    countTap.mockClear()
   })
 
   it('puts contact after the service summary and before address and eligibility details', () => {
@@ -38,13 +35,10 @@ describe('resource card contact hierarchy', () => {
       call.compareDocumentPosition(eligibility) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     fireEvent.click(call)
-    expect(recordSearchContact).toHaveBeenCalledWith('call')
+    expect(countTap).toHaveBeenCalledWith('call')
   })
 
-  it.each([
-    ['website', 'resource_click_website'],
-    ['directions', 'resource_click_directions'],
-  ] as const)('records each result-card %s action', (action, event) => {
+  it.each(['website', 'directions'] as const)('counts each result-card %s tap', (action) => {
     const resourceId = '123e4567-e89b-12d3-a456-426614174000'
     render(
       <ResourceCard
@@ -67,8 +61,7 @@ describe('resource card contact hierarchy', () => {
         : screen.getByTestId('resource-address')
     )
 
-    expect(recordSearchContact).toHaveBeenCalledWith(action)
-    expect(track).toHaveBeenCalledWith(event, { resource_id: resourceId })
+    expect(countTap).toHaveBeenCalledWith(action)
   })
   it('keeps statewide coverage readable without technical map-anchor copy', () => {
     render(

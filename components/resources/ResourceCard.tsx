@@ -22,8 +22,7 @@ import { getResourceUrl } from '@/lib/utils/resource-url'
 import { getCategoryLabel } from '@/lib/utils/categories'
 import { FavoriteButton } from '@/components/user/FavoriteButton'
 import { AIVerifiedBadge } from './AIVerifiedBadge'
-import { recordSearchContact } from '@/lib/analytics/search-journey'
-import { analytics } from '@/lib/analytics/queue'
+import { countTap } from '@/lib/analytics/usage-taps'
 import {
   getResourceAddressType,
   getResourceServiceArea,
@@ -203,10 +202,7 @@ export function ResourceCard({
             startIcon={<PhoneIcon />}
             aria-label={'Call ' + resource.name}
             sx={{ minHeight: 44 }}
-            onClick={() => {
-              recordSearchContact('call')
-              if (resource.id) analytics.track('resource_click_call', { resource_id: resource.id })
-            }}
+            onClick={() => countTap('call')}
           >
             Call
           </Button>
@@ -218,11 +214,7 @@ export function ResourceCard({
             variant="contained"
             sx={{ minHeight: 44 }}
             aria-label={'Visit ' + resource.name + ' website'}
-            onClick={() => {
-              recordSearchContact('website')
-              if (resource.id)
-                analytics.track('resource_click_website', { resource_id: resource.id })
-            }}
+            onClick={() => countTap('website')}
           >
             Website
           </Button>
@@ -260,11 +252,7 @@ export function ResourceCard({
             underline="hover"
             color="text.secondary"
             title={'Get directions to ' + fullAddress}
-            onClick={() => {
-              recordSearchContact('directions')
-              if (resource.id)
-                analytics.track('resource_click_directions', { resource_id: resource.id })
-            }}
+            onClick={() => countTap('directions')}
             data-testid="resource-address"
             sx={{ display: 'block' }}
           >

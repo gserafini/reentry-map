@@ -445,7 +445,6 @@ describe('middleware', () => {
     it.each([
       ['/api/gravatar/check', 30],
       ['/api/location/ip', 30],
-      ['/api/analytics/health', 10],
     ])('rate limits GET requests to %s', (path, limit) => {
       middleware(createMockRequest(path, 'GET'))
       expect(mockRateLimit).toHaveBeenCalledWith(expect.any(String), limit, 60 * 1000)

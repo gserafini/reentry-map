@@ -1,3 +1,5 @@
+Retired 2026-12-09: the opt-in tracker was removed; anonymous usage counts (F039) replace it.
+
 # Analytics Implementation: Path to 100% Score
 
 **Current Score:** 87/100 (90% proceed confidence)

@@ -55,7 +55,6 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
 vi.mock('@/components/resources/ResourceDetail', () => ({ ResourceDetail: () => null }))
 vi.mock('@/components/seo/StructuredData', () => ({ LocalBusiness: () => null }))
 vi.mock('@/components/navigation/SmartBreadcrumbs', () => ({ SmartBreadcrumbs: () => null }))
-vi.mock('@/components/analytics/ResourceViewTracker', () => ({ ResourceViewTracker: () => null }))
 
 import ResourcePage, { generateMetadata } from '@/app/[state]/[city]/[resource-slug]/page'
 import ShortResourcePage from '@/app/r/[id]/page'

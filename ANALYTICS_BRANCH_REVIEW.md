@@ -1,3 +1,5 @@
+Retired 2026-12-09: the opt-in tracker was removed; anonymous usage counts (F039) replace it.
+
 # Analytics Branch Implementation Summary
 
 **Current Status**: 87/100 (MERGE-READY with documented path to 100%)

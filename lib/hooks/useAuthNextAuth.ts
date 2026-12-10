@@ -2,8 +2,7 @@
 
 import { useSession, signOut as nextAuthSignOut } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo } from 'react'
-import { identifyUser, clearUser } from '@/lib/analytics/queue'
+import { useMemo } from 'react'
 
 /**
  * Unified user type for NextAuth authentication
@@ -35,7 +34,6 @@ export interface UseAuthResult {
  * - Check authentication status
  * - Check admin status
  * - Sign out functionality
- * - Automatic analytics identification
  *
  * @example
  * ```tsx
@@ -95,35 +93,10 @@ export function useAuthNextAuth(): UseAuthResult {
   const isAdmin = user?.isAdmin ?? false
 
   /**
-   * Handle analytics identification when auth state changes
-   */
-  useEffect(() => {
-    if (user) {
-      // User signed in - identify them in analytics
-      identifyUser(user.id)
-
-      // Store admin status for analytics filtering
-      if (user.isAdmin) {
-        localStorage.setItem('analytics_user_role', 'admin')
-      } else {
-        localStorage.removeItem('analytics_user_role')
-      }
-    } else if (status === 'unauthenticated') {
-      // User signed out - clear analytics identification
-      clearUser()
-      localStorage.removeItem('analytics_user_role')
-    }
-  }, [user, status])
-
-  /**
    * Sign out user and redirect to homepage
    */
   const signOut = async () => {
     try {
-      // Clear analytics user identification
-      clearUser()
-      localStorage.removeItem('analytics_user_role')
-
       // Sign out via NextAuth
       await nextAuthSignOut({ redirect: false })
 

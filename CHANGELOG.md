@@ -2,6 +2,8 @@
 
 ## 2026-12-09
 
+Opt-in tracker retired (F039): the "Share usage statistics" footer switch, the browser event queue, page and resource trackers, search-journey events and the `/api/analytics/*` endpoints are removed, with their tests. Anonymous server-side usage counts replace them. Browsers that had opted in have the old storage keys cleared once. The `analytics_*` tables are kept. The About privacy text describes the new counting.
+
 No billable API spend without approval (Gabriel, December 9):
 
 - Maps and place search are swappable providers (`lib/maps/provider-config.ts`). Defaults are free: Leaflet with OpenStreetMap tiles for every map, and our own Census data for the "Where?" box (towns, counties, states and ZIP codes; `/api/places/*`, migrations 039-040, `scripts/geo/import-zip-centroids.mjs`) and for address geocoding (US Census Geocoder, `/api/geocode`). Set `MAP_PROVIDER=google` and/or `PLACE_SEARCH_PROVIDER=google` and restart to switch back to Google; `MAP_TILE_URL`/`MAP_TILE_ATTRIBUTION` change the tile source. The Content-Security-Policy allows the configured tile host.

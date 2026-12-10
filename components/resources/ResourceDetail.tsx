@@ -48,8 +48,7 @@ import {
   generateTagInCityUrl,
   generateNationalTagUrl,
 } from '@/lib/utils/urls'
-import { recordSearchContact } from '@/lib/analytics/search-journey'
-import { analytics } from '@/lib/analytics/queue'
+import { countTap } from '@/lib/analytics/usage-taps'
 import { buildListingPageSchema } from '@/lib/seo/resource-schema'
 import { serializeJsonLd } from '@/lib/utils/structured-data'
 import { safeHttpUrl } from '@/lib/utils/safe-url'
@@ -290,26 +289,15 @@ export function ResourceDetail({ resource, serviceAreaMap = null }: ResourceDeta
   }
 
   const handleDirectionsClick = () => {
-    recordSearchContact('directions')
-    analytics.track('resource_click_directions', {
-      resource_id: resource.id,
-    })
+    countTap('directions')
   }
 
   const handleCallClick = () => {
-    recordSearchContact('call')
-    // Track analytics
-    analytics.track('resource_click_call', {
-      resource_id: resource.id,
-    })
+    countTap('call')
   }
 
   const handleWebsiteClick = () => {
-    recordSearchContact('website')
-    // Track analytics
-    analytics.track('resource_click_website', {
-      resource_id: resource.id,
-    })
+    countTap('website')
   }
 
   const handleReviewSuccess = () => {

@@ -60,8 +60,10 @@ export default function AboutPage() {
         To show services near you, Reentry Map estimates your city from your internet connection.
         Before that lookup, the last part of your network address is removed, and only the shortened
         address is sent to the location service ipapi.co. You can also type a city, or let your
-        browser share your location. Usage statistics are off unless you turn them on at the bottom
-        of any page.
+        browser share your location. We count visits anonymously on our own server: which kinds of
+        pages are opened, the category of a search (never the words you type or the place), and taps
+        such as Call or Directions. Your network address is never stored, no cookie is set for this,
+        and nothing is counted when your browser sends Do Not Track or Global Privacy Control.
       </Typography>
       <Stack
         direction={{ xs: 'column', sm: 'row' }}

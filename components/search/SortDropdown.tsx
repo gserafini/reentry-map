@@ -1,7 +1,5 @@
 'use client'
 
-import { recordSearchRefinement } from '@/lib/analytics/search-journey'
-
 import { FormControl, InputLabel, MenuItem, Select, type SelectChangeEvent } from '@mui/material'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import { SORT_OPTIONS } from '@/lib/utils/sort'
@@ -63,7 +61,6 @@ export function SortDropdown({
     : effectiveDefault
 
   const handleSortChange = (event: SelectChangeEvent<string>) => {
-    recordSearchRefinement('sort')
     const sortValue = event.target.value
 
     // Save preference to localStorage

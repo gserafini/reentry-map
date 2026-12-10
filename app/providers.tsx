@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { LocationProvider } from '@/lib/context/LocationContext'
 import { FavoritesProvider } from '@/lib/context/FavoritesContext'
 import { PWAWrapper } from '@/components/pwa/PWAWrapper'
+import { retireOldAnalyticsStorage } from '@/lib/analytics/usage-taps'
 
 // Shared component defaults: every loading spinner has an accessible name (axe
 // aria-progressbar-name, found by visitor journey J5).
@@ -51,6 +52,9 @@ function MuiThemeWrapper({ children }: { children: React.ReactNode }) {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  useEffect(() => {
+    retireOldAnalyticsStorage()
+  }, [])
   return (
     <AppRouterCacheProvider>
       <SessionProvider>
