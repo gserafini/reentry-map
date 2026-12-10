@@ -19,6 +19,7 @@ import {
 import { Close as CloseIcon } from '@mui/icons-material'
 import { submitUpdate } from '@/lib/api/updates-client'
 import type { ResourceUpdateReportInsert } from '@/lib/types/database'
+import { countTap } from '@/lib/analytics/usage-taps'
 
 interface ReportProblemModalProps {
   open: boolean
@@ -106,6 +107,7 @@ export function ReportProblemModal({
         setError(submitError)
       } else {
         setSuccess(true)
+        countTap('report-problem')
       }
     } catch (err) {
       setError('An unexpected error occurred. Please try again.')

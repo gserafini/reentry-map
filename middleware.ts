@@ -1,8 +1,18 @@
 import { NextResponse } from 'next/server'
-import type { NextRequest } from 'next/server'
+import type { NextFetchEvent, NextRequest } from 'next/server'
 import { rateLimit } from '@/lib/rate-limit'
 import { getTrustedClientIP } from '@/lib/utils/client-ip'
 import { getTileOrigin } from '@/lib/maps/provider-config'
+import {
+  isPageRequest,
+  languageOf,
+  referrerOf,
+  routeOf,
+  searchEvent,
+  sendUsage,
+  shouldCount,
+  usageConfig,
+} from '@/lib/server/usage-counts'
 
 // Rate limit configurations per route pattern
 const RATE_LIMITS: Record<string, { limit: number; windowMs: number }> = {
@@ -117,7 +127,34 @@ function addSecurityHeaders(response: NextResponse): NextResponse {
   return response
 }
 
-export function middleware(request: NextRequest) {
+/**
+ * Anonymous usage counts (F039): a public page load or client navigation is counted as its route
+ * pattern, plus a category-only search count on results pages, sent to our own Umami after the
+ * response (event.waitUntil). See lib/server/usage-counts.ts for what is and is never sent.
+ */
+function countUsage(request: NextRequest, event: NextFetchEvent | undefined, hostname: string) {
+  if (!event || !isPageRequest(request.method, request.headers as unknown as Headers)) return
+  const route = routeOf(request.nextUrl.pathname)
+  if (!route) return
+  const config = usageConfig()
+  const ip = getTrustedClientIP(request.headers as unknown as Headers)
+  if (!shouldCount(config, ip, request.headers as unknown as Headers)) return
+  const base = {
+    ip,
+    userAgent: request.headers.get('user-agent') || '',
+    hostname: hostname || request.nextUrl.hostname,
+    route,
+    language: languageOf(request.headers.get('accept-language')),
+  }
+  const hits = [{ ...base, referrer: referrerOf(request.headers.get('referer'), base.hostname) }]
+  if (route === '/resources' || route === '/search') {
+    const search = searchEvent(request.nextUrl.searchParams)
+    if (search) hits.push({ ...base, referrer: '', ...search })
+  }
+  event.waitUntil(Promise.all(hits.map((hit) => sendUsage(config, hit))))
+}
+
+export function middleware(request: NextRequest, event?: NextFetchEvent) {
   const { pathname } = request.nextUrl
 
   // Apache preserves the public Host header, so use it (or the request URL
@@ -193,6 +230,8 @@ export function middleware(request: NextRequest) {
       if (!perClient.allowed) return rateLimitedResponse(perClient, PER_CLIENT_LIMIT.limit)
     }
   }
+
+  countUsage(request, event, hostname)
 
   // Add security headers to all responses
   const response = NextResponse.next()

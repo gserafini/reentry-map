@@ -6,6 +6,7 @@ import { Favorite as FavoriteIcon, FavoriteBorder as FavoriteBorderIcon } from '
 import { useAuth } from '@/lib/hooks/useAuth'
 import { useFavorites } from '@/lib/context/FavoritesContext'
 import type { SavedResourceInput } from '@/lib/utils/saved-resources'
+import { countTap } from '@/lib/analytics/usage-taps'
 
 interface FavoriteButtonProps {
   resourceId: string
@@ -31,6 +32,7 @@ export function FavoriteButton({ resourceId, resource, size = 'medium' }: Favori
     try {
       const saved = await toggleFavorite(resourceId, resource)
       const changed = saved !== isFav
+      if (changed && saved) countTap('save')
       setFailed(!changed)
       setFeedback(
         changed

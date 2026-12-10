@@ -1,4 +1,5 @@
 import { analytics, track } from './queue'
+import { countTap } from '@/lib/analytics/usage-taps'
 
 interface SearchMetrics {
   scope: 'city' | 'state' | 'radius' | 'map' | 'nationwide'
@@ -66,6 +67,8 @@ export function recordSearchPosition(position: number) {
   if (journey) writeJourney({ ...journey, position })
 }
 export function recordSearchContact(action: 'call' | 'directions' | 'website', position?: number) {
+  // Anonymous count of every contact tap (F039), whatever the opt-in setting below.
+  countTap(action)
   if (!analytics.isTrackingEnabled()) return
   const journey = readJourney()
   if (!journey || journey.contacted) return

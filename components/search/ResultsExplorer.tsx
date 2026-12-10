@@ -39,6 +39,7 @@ import { getResourceUrl } from '@/lib/utils/resource-url'
 import { getCategoryLabel } from '@/lib/utils/categories'
 import type { Resource, ResourceCategory } from '@/lib/types/database'
 import type { ResourceMapItem } from '@/lib/api/resources'
+import { countTap } from '@/lib/analytics/usage-taps'
 
 interface ResultsExplorerProps {
   resources: Resource[]
@@ -275,6 +276,7 @@ export function ResultsExplorer({
               selectedResourceId={selectedResourceId}
               canShowOnMap={(id) => onMapIds.has(id)}
               onResourceSelect={(id) => {
+                countTap('map')
                 setSelectedResourceId(id)
                 // A new request each press, so the same card's Map button works again.
                 setMapFocus((previous) => ({
@@ -427,7 +429,10 @@ export function ResultsExplorer({
           <Button
             fullWidth
             variant="contained"
-            onClick={() => setFiltersOpen(false)}
+            onClick={() => {
+              countTap('filters')
+              setFiltersOpen(false)
+            }}
             sx={{ mt: 2 }}
           >
             Show {totalCount.toLocaleString()} results
