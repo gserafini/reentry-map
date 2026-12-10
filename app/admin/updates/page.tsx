@@ -27,9 +27,11 @@ import { checkCurrentUserIsAdmin } from '@/lib/utils/admin'
 import { getPendingUpdates, updateUpdateStatus } from '@/lib/api/updates-client'
 import type { Database } from '@/lib/types/database'
 
+/** A pending report as GET /api/updates?type=pending returns it (lib/api/updates.ts getPendingUpdates). */
 type ResourceUpdate = Database['public']['Tables']['resource_updates']['Row'] & {
-  resource?: { name: string }
-  user?: { email: string | null; phone: string | null }
+  resource_name?: string | null
+  user_email?: string | null
+  user_phone?: string | null
 }
 
 export default function AdminUpdatesPage() {
@@ -205,7 +207,7 @@ export default function AdminUpdatesPage() {
                 >
                   <Box sx={{ flex: 1 }}>
                     <Typography variant="h6" gutterBottom>
-                      {update.resource?.name || 'Unknown Resource'}
+                      {update.resource_name || 'Listing no longer exists'}
                     </Typography>
                     <Box sx={{ display: 'flex', gap: 1, mb: 1 }}>
                       <Chip
@@ -242,11 +244,10 @@ export default function AdminUpdatesPage() {
                   </Alert>
                 )}
 
-                {update.user && (
-                  <Typography variant="caption" color="text.secondary">
-                    Reported by: {update.user.email || update.user.phone || 'Anonymous'}
-                  </Typography>
-                )}
+                <Typography variant="caption" color="text.secondary">
+                  Reported by:{' '}
+                  {update.user_email || update.user_phone || 'a visitor who was not signed in'}
+                </Typography>
               </CardContent>
               <CardActions sx={{ justifyContent: 'flex-end', gap: 1, px: 2, pb: 2 }}>
                 <Button

@@ -143,13 +143,14 @@ export async function checkGravatarExists(email: string): Promise<boolean> {
  * @returns Hex color code
  */
 export function getAvatarColor(identifier: string): string {
+  // White initials sit on these, so each keeps WCAG AA contrast (4.5:1) with white (B123).
   const colors = [
     '#1976d2', // Blue
-    '#388e3c', // Green
+    '#2e7d32', // Green
     '#d32f2f', // Red
-    '#f57c00', // Orange
+    '#b45309', // Orange
     '#7b1fa2', // Purple
-    '#0288d1', // Light Blue
+    '#0277bd', // Light Blue
     '#c2185b', // Pink
     '#5d4037', // Brown
     '#455a64', // Blue Grey

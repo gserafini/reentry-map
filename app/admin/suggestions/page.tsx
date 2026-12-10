@@ -29,6 +29,23 @@ import { safeHttpUrl } from '@/lib/utils/safe-url'
 
 type ResourceSuggestion = Database['public']['Tables']['resource_suggestions']['Row']
 
+const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+
+/** Submitted hours are free text from the form, or a weekly schedule; show either in plain words. */
+function hoursLines(hours: ResourceSuggestion['hours']): string[] {
+  if (!hours) return []
+  if (typeof hours === 'string') return hours.trim() ? [hours.trim()] : []
+  const entries = Object.entries(hours).filter(([, value]) => value != null && String(value).trim())
+  entries.sort(([a], [b]) => {
+    const ia = DAYS.indexOf(a.toLowerCase())
+    const ib = DAYS.indexOf(b.toLowerCase())
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+  })
+  return entries.map(
+    ([day, value]) => `${day.charAt(0).toUpperCase()}${day.slice(1)}: ${String(value)}`
+  )
+}
+
 export default function AdminSuggestionsPage() {
   const { user, isLoading: authLoading, isAuthenticated } = useAuth()
   const router = useRouter()
@@ -275,7 +292,45 @@ export default function AdminSuggestionsPage() {
                       )}
                     </Typography>
                   )}
+                  {suggestion.email && (
+                    <Typography variant="body2">
+                      <strong>Email:</strong>{' '}
+                      <a href={`mailto:${suggestion.email}`}>{suggestion.email}</a>
+                    </Typography>
+                  )}
+                  {hoursLines(suggestion.hours).length > 0 && (
+                    <Typography variant="body2" component="div">
+                      <strong>Hours:</strong>{' '}
+                      {hoursLines(suggestion.hours).map((line) => (
+                        <span key={line} style={{ display: 'block' }}>
+                          {line}
+                        </span>
+                      ))}
+                    </Typography>
+                  )}
+                  {suggestion.latitude != null && suggestion.longitude != null && (
+                    <Typography variant="body2">
+                      <strong>Location:</strong>{' '}
+                      <a
+                        href={`https://www.openstreetmap.org/?mlat=${suggestion.latitude}&mlon=${suggestion.longitude}#map=18/${suggestion.latitude}/${suggestion.longitude}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {Number(suggestion.latitude).toFixed(5)},{' '}
+                        {Number(suggestion.longitude).toFixed(5)}
+                      </a>
+                    </Typography>
+                  )}
                 </Box>
+
+                {suggestion.reason && (
+                  <Alert severity="info" icon={false} sx={{ mt: 2 }}>
+                    <Typography variant="body2">
+                      <strong>Notes from the person who suggested it:</strong>{' '}
+                      <span>{suggestion.reason}</span>
+                    </Typography>
+                  </Alert>
+                )}
 
                 {suggestion.review_notes && (
                   <Alert severity="info" sx={{ mt: 2 }}>

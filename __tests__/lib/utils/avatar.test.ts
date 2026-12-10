@@ -78,6 +78,27 @@ describe('avatar utilities', () => {
       expect(color).toMatch(/^#[0-9a-f]{6}$/i)
     })
 
+    it('every avatar color keeps white initials readable (WCAG AA 4.5:1, axe color-contrast; B123)', () => {
+      const luminance = (hex: string) => {
+        const [r, g, b] = [1, 3, 5].map((i) => {
+          const c = parseInt(hex.slice(i, i + 2), 16) / 255
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      const colors = new Set(
+        Array.from({ length: 500 }, (_, i) => getAvatarColor(`user${i}@example.com`))
+      )
+      colors.add(getAvatarColor('admin@example.com'))
+      for (const color of colors) {
+        const ratio = 1.05 / (luminance(color) + 0.05)
+        expect({ color, ratio: Math.round(ratio * 100) / 100 }).toEqual({
+          color,
+          ratio: expect.toSatisfy((r: number) => r >= 4.5),
+        })
+      }
+    })
+
     it('returns different colors for different identifiers', () => {
       const color1 = getAvatarColor('user1@example.com')
       const color2 = getAvatarColor('user2@example.com')
