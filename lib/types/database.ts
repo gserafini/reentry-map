@@ -290,6 +290,7 @@ export type Database = {
       }
       resource_updates: {
         Row: {
+          admin_notes: string | null
           created_at: string | null
           description: string | null
           id: string
@@ -303,6 +304,7 @@ export type Database = {
           update_type: string
         }
         Insert: {
+          admin_notes?: string | null
           created_at?: string | null
           description?: string | null
           id?: string
@@ -316,6 +318,7 @@ export type Database = {
           update_type: string
         }
         Update: {
+          admin_notes?: string | null
           created_at?: string | null
           description?: string | null
           id?: string

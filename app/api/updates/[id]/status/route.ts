@@ -16,6 +16,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     status: 'pending' | 'applied' | 'rejected'
     adminNotes?: string
   }
-  const result = await updateUpdateStatus(id, body.status, body.adminNotes)
+  // An API-key call has no user to record as the reviewer.
+  const result = await updateUpdateStatus(id, body.status, body.adminNotes, auth.userId)
   return NextResponse.json(result)
 }

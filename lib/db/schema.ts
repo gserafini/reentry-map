@@ -464,6 +464,7 @@ export const resourceUpdates = pgTable(
     status: text('status').default('pending'),
     reviewedBy: uuid('reviewed_by').references(() => users.id),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    adminNotes: text('admin_notes'),
 
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },

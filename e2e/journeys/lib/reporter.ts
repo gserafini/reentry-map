@@ -39,6 +39,24 @@ export function knownIssueFor(
 }
 
 /** True when the run was narrowed (file filters, --project, --grep, --last-failed, --shard). */
+/**
+ * A failed test counts as 'known' (not blocking a deploy) only when every error it raised is one of
+ * its waived checks: j.check fails softly with "<check name> | expected: ...". Any other error, such
+ * as a timeout or a thrown expectation, keeps it failed (J14, Dec 10: a report that could not be
+ * rejected was hidden behind the waived B121-B123 checks and the receipt passed).
+ */
+export function journeyTestStatus(
+  status: string,
+  errors: string[],
+  checks: { check: string; status: string }[]
+): string {
+  if (status !== 'failed' || checks.some((c) => c.status === 'fail')) return status
+  const known = checks.filter((c) => c.status === 'known').map((c) => `${c.check} | expected:`)
+  const allKnown =
+    known.length > 0 && errors.length > 0 && errors.every((e) => known.some((k) => e.includes(k)))
+  return allKnown ? 'known' : status
+}
+
 export function isPartialRun(args: string[]): boolean {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -109,12 +127,11 @@ export default class JourneyReporter implements Reporter {
       project,
       title: test.title,
       // A test that failed only through known, tracked defects does not block a deploy.
-      status:
-        result.status === 'failed' &&
-        testChecks.some((c) => c.status === 'known') &&
-        !testChecks.some((c) => c.status === 'fail')
-          ? 'known'
-          : result.status,
+      status: journeyTestStatus(
+        result.status,
+        result.errors.map((e) => (e.message ?? '').replace(/\u001b\[[0-9;]*m/g, '')),
+        testChecks
+      ),
       durationMs: result.duration,
     })
   }

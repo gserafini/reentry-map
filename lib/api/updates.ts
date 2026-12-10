@@ -127,13 +127,15 @@ export async function getPendingUpdates() {
 export async function updateUpdateStatus(
   updateId: string,
   status: 'pending' | 'applied' | 'rejected',
-  adminNotes?: string
+  adminNotes?: string,
+  reviewedBy?: string
 ) {
   try {
     const rows = await sql<ResourceUpdateRow[]>`
       UPDATE resource_updates SET
         status = ${status},
         reviewed_at = NOW(),
+        reviewed_by = ${reviewedBy || null},
         admin_notes = ${adminNotes || null}
       WHERE id = ${updateId}
       RETURNING *
@@ -141,6 +143,7 @@ export async function updateUpdateStatus(
     return { data: rows[0] ?? null, error: null }
   } catch (error) {
     console.error('Error updating update status:', error)
-    return { data: null, error }
+    // The route sends this to the browser as JSON: an Error object would arrive as {}.
+    return { data: null, error: 'Could not update the report status' }
   }
 }
