@@ -1,6 +1,5 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './lib/fixtures'
-import { readCards } from './lib/contracts'
 import { resultsCount } from './lib/places'
 import { benicia } from './lib/urls'
 
@@ -146,7 +145,6 @@ test('J4 filters, distance, sort, search, paging, clear and Back', async ({ page
     await page.waitForURL(/sort=/)
     await expect(page.getByTestId('resource-card').first()).toBeVisible()
     const sorted = await state(page)
-    const cards = await readCards(page)
     j.check(
       'sort: URL and count are kept when sorting',
       sorted.count === wide.count &&
@@ -158,16 +156,34 @@ test('J4 filters, distance, sort, search, paging, clear and Back', async ({ page
         url: page.url(),
       }
     )
-    // Sorted within each section: check every consecutive pair inside the physical section.
-    const names = cards.filter((c) => c.distanceMiles !== null).map((c) => c.name)
-    const ok = names.every(
-      (n, i) => i === 0 || n.localeCompare(names[i - 1], 'en', { sensitivity: 'base' }) >= 0
+    const groups = await page
+      .getByTestId('resource-list')
+      .getByRole('region')
+      .evaluateAll((regions) =>
+        regions.map((region) => ({
+          label: region.getAttribute('aria-label'),
+          names: Array.from(region.querySelectorAll('[data-testid="resource-card"] h2'), (h) =>
+            (h.textContent || '').trim()
+          ),
+        }))
+      )
+    const collator = new Intl.Collator('en-US', { sensitivity: 'base' })
+    const outOfOrder = groups.flatMap(({ label, names }) =>
+      names.flatMap((name, index) =>
+        index > 0 && collator.compare(names[index - 1], name) > 0
+          ? [{ section: label, before: names[index - 1], after: name }]
+          : []
+      )
     )
-    j.check('cards are in name order within their section', ok, {
-      expected: 'A to Z',
-      actual: names.slice(0, 8),
-      url: page.url(),
-    })
+    j.check(
+      'cards are in name order within their section',
+      groups.length > 0 && !outOfOrder.length,
+      {
+        expected: 'A to Z in every section',
+        actual: groups.length ? outOfOrder : 'No result sections',
+        url: page.url(),
+      }
+    )
   }
   const secs = await sections(page)
   const note = await page.getByText('Sorted within each section').count()

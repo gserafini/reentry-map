@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-10
+
+- Resource results use English alphabetical order for names with spaces and punctuation, including across pages.
+- Nightly agent checks use a QA user agent for content checks and test each crawler separately. A failed HTTP response is reported before checking its content.
+
 ## 2026-12-09
 
 Opt-in tracker retired (F039): the "Share usage statistics" footer switch, the browser event queue, page and resource trackers, search-journey events and the `/api/analytics/*` endpoints are removed, with their tests. Anonymous server-side usage counts replace them. Browsers that had opted in have the old storage keys cleared once. The `analytics_*` tables are kept. The About privacy text describes the new counting.

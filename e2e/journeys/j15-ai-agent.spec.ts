@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- endpoint JSON is checked field by field */
+import type { APIResponse } from '@playwright/test'
 import { apiTest as test } from './lib/fixtures'
 import type { Journey } from './lib/fixtures'
 import { activeCount, query, type DbResource } from './lib/db'
@@ -16,19 +17,27 @@ import { benicia, categoryLabel, digits, listingPath, norm, serviceAreaHeading }
 import { expectedReviewLine } from './lib/contracts'
 
 /**
- * J15. An AI agent researches on someone's behalf (P9). Plain HTTP, no JavaScript, real agent
- * user agents. Parts that depend on the machine-readable endpoints (/llms.txt, /data/...) are
- * marked pendingSpec: if the endpoint is missing the failure is "not deployed yet", otherwise a
- * mismatch with the record is a real defect.
+ * J15. An AI agent researches on someone's behalf (P9). Plain HTTP, no JavaScript. The
+ * access probes use real agent user agents. The content checks identify themselves as QA.
+ * Checks for machine-readable endpoints mark a missing endpoint as pendingSpec.
  */
 test.describe.configure({ mode: 'default' }) // one worker for the file: /data/ is rate limited per client
 const CANON = 'https://reentrymap.org'
 const TAG = { tag: '@desktop-only' }
-const agent = AGENTS[0]
-const H = (a: Agent = agent) => ({
-  'User-Agent': a.ua,
+const H = (agent?: Agent) => ({
+  'User-Agent': agent?.ua ?? 'ReentryMap-Journey/1.0',
   Accept: 'text/html,application/json;q=0.9,*/*;q=0.8',
 })
+
+function checkHttp200(j: Journey, response: APIResponse, path: string): boolean {
+  const status = response.status()
+  j.check(`${path}: HTTP 200 without JavaScript`, status === 200, {
+    expected: 200,
+    actual: status,
+    url: path,
+  })
+  return status === 200
+}
 
 const goldenList = (): DbResource[] => {
   const g = golden()
@@ -95,6 +104,7 @@ test(
         url: '/robots.txt',
       }
     )
+    if (res.status() !== 200) return
     for (const a of AGENTS) {
       const r = robotsRules(body, a.token)
       const open = [
@@ -146,6 +156,7 @@ test(
         url: '/sitemap.xml',
       }
     )
+    if (res.status() !== 200) return
     const wellFormed =
       /^<\?xml[^>]*\?>\s*<urlset[^>]*>[\s\S]*<\/urlset>\s*$/.test(xml) &&
       (xml.match(/<url>/g) || []).length === (xml.match(/<\/url>/g) || []).length
@@ -210,6 +221,7 @@ test('J15 /llms.txt explains the site', TAG, async ({ request, journey: j }) => 
       pendingSpec: pend,
     }
   )
+  if (res.status() !== 200) return
   for (const s of [
     'https://reentrymap.org/sitemap.xml',
     '/data/listings/',
@@ -217,9 +229,8 @@ test('J15 /llms.txt explains the site', TAG, async ({ request, journey: j }) => 
   ]) {
     j.check(`/llms.txt mentions ${s}`, body.includes(s), {
       expected: s,
-      actual: pend ? 'not deployed' : 'missing',
+      actual: 'missing',
       url: '/llms.txt',
-      pendingSpec: pend,
     })
   }
   for (const s of [
@@ -231,7 +242,6 @@ test('J15 /llms.txt explains the site', TAG, async ({ request, journey: j }) => 
       expected: String(s),
       actual: 'missing',
       url: '/llms.txt',
-      pendingSpec: pend,
     })
   }
 })
@@ -297,12 +307,8 @@ test(
     for (const r of goldenList()) {
       const path = listingPath(r)
       const res = await request.get(path, { headers: H(), maxRedirects: 0 })
+      if (!checkHttp200(j, res, path)) continue
       const html = await res.text()
-      j.check(`${path}: HTTP 200 without JavaScript`, res.status() === 200, {
-        expected: 200,
-        actual: res.status(),
-        url: path,
-      })
       plainFacts(j, htmlText(html), r, path, `${r.address_type} listing`)
       const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1]
       j.check(`${path}: canonical is self-referencing`, canonical === CANON + path, {
@@ -344,12 +350,8 @@ test(
   async ({ request, journey: j }) => {
     for (const path of ['/ca/oakland', benicia(), '/ca/oakland/category/food']) {
       const res = await request.get(path, { headers: H() })
+      if (!checkHttp200(j, res, path)) continue
       const html = await res.text()
-      j.check(`${path}: HTTP 200`, res.status() === 200, {
-        expected: 200,
-        actual: res.status(),
-        url: path,
-      })
       const chunks = html.split('data-testid="resource-card"').slice(1)
       const bad: string[] = []
       const hrefs: string[] = []
@@ -399,7 +401,9 @@ type Node = Record<string, unknown>
 test('J15 JSON-LD matches the record', TAG, async ({ request, journey: j }) => {
   for (const r of goldenList()) {
     const path = listingPath(r)
-    const html = await (await request.get(path, { headers: H() })).text()
+    const response = await request.get(path, { headers: H() })
+    if (!checkHttp200(j, response, path)) continue
+    const html = await response.text()
     const nodes = jsonLd(html) as Node[]
     const entity = nodes.find(
       (n) => typeof n['@id'] === 'string' && (n['@id'] as string).endsWith('#listing')
@@ -492,7 +496,9 @@ test(
     const r = golden().confidential
     test.skip(!r, 'no confidential listing')
     const path = listingPath(r!)
-    const html = await (await request.get(path, { headers: H() })).text()
+    const response = await request.get(path, { headers: H() })
+    if (!checkHttp200(j, response, path)) return
+    const html = await response.text()
     const flat = html.replace(/\\"/g, '"')
     const leaks: string[] = []
     const coords = query<{ latitude: number | null; longitude: number | null }>(
@@ -508,10 +514,9 @@ test(
     // Results pages that include it.
     const city = r!.city!
     const state = r!.state!
-    const res = await request.get(
-      `/${state.toLowerCase()}/${city.toLowerCase().replace(/\s+/g, '-')}`,
-      { headers: H() }
-    )
+    const cityPath = `/${state.toLowerCase()}/${city.toLowerCase().replace(/\s+/g, '-')}`
+    const res = await request.get(cityPath, { headers: H() })
+    if (!checkHttp200(j, res, cityPath)) return
     const cityHtml = (await res.text()).replace(/\\"/g, '"')
     const cityHas = cityHtml.includes(r!.name)
     if (cityHas) {
@@ -586,7 +591,7 @@ test(
   async ({ request, journey: j }) => {
     for (const r of goldenList()) {
       const url = `/data/listings/${r.id}.json`
-      const res = await dataGet(request, url, H(AGENTS[3]))
+      const res = await dataGet(request, url, H())
       const pend = res.status() === 404
       if (res.status() !== 200) {
         j.check(`${url}: HTTP 200 JSON`, false, {
@@ -688,7 +693,7 @@ test(
     // Markdown for two listings (rate limit: keep it small).
     for (const r of goldenList().slice(0, 2)) {
       const url = `/data/listings/${r.id}.md`
-      const res = await dataGet(request, url, H(AGENTS[3]))
+      const res = await dataGet(request, url, H())
       if (res.status() !== 200) {
         j.check(`${url}: HTTP 200 Markdown`, false, {
           expected: 200,
@@ -720,7 +725,7 @@ test(
       ['inactive', inactive],
     ] as const) {
       if (!id) continue
-      const res = await dataGet(request, `/data/listings/${id}.json`, H(AGENTS[3]))
+      const res = await dataGet(request, `/data/listings/${id}.json`, H())
       j.check(`/data/listings/{${what} id}.json returns 404`, res.status() === 404, {
         expected: 404,
         actual: res.status(),
@@ -737,7 +742,7 @@ test(
   async ({ request, journey: j }) => {
     const q = 'lat=38.06517305670829&lng=-122.1601538539035&distance=25&categories=food'
     const url = `/data/resources.json?${q}`
-    const res = await dataGet(request, url, H(AGENTS[3]))
+    const res = await dataGet(request, url, H())
     if (res.status() !== 200) {
       j.check('/data/resources.json is HTTP 200 JSON', false, {
         expected: 200,
@@ -791,7 +796,7 @@ test(
     )
     if (b.next) {
       const nextPath = new URL(b.next, CANON).pathname + new URL(b.next, CANON).search
-      const r2 = await dataGet(request, nextPath, H(AGENTS[3]))
+      const r2 = await dataGet(request, nextPath, H())
       const b2 = r2.status() === 200 ? await r2.json() : null
       j.check(
         'the next link returns page 2 with different results',
@@ -938,7 +943,7 @@ test(
     const r = golden().physicalHours!
     const res = await request.get(listingPath(r), { headers: H() })
     const html = await res.text()
-    const lean = await dataGet(request, `/data/listings/${r.id}.json`, H(AGENTS[3]))
+    const lean = await dataGet(request, `/data/listings/${r.id}.json`, H())
     const leanSize = lean.status() === 200 ? (await lean.body()).length : null
     j.check(
       'a lean machine-readable version of a listing is under 20 KB',

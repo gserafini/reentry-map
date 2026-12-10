@@ -261,6 +261,9 @@ export async function getResources(options: GetResourcesOptions = {}): Promise<{
           (sort.field !== 'distance' || point)
         ? sort.field
         : 'name'
+    // Match English alphabetical order for spaces and punctuation before LIMIT/OFFSET.
+    const sortColumn =
+      sortField === 'name' ? sqlClient`name COLLATE "en-US-x-icu"` : sqlClient.unsafe(sortField)
     const direction = sort.direction === 'desc' ? 'DESC' : 'ASC'
     const distance = point
       ? sqlClient`CASE WHEN COALESCE(address_type,'physical')='physical' AND latitude IS NOT NULL AND longitude IS NOT NULL THEN ${distanceMiles(options)} ELSE NULL END`
@@ -271,7 +274,7 @@ export async function getResources(options: GetResourcesOptions = {}): Promise<{
         : sqlClient`0::integer`
     const data = await sqlClient<(Resource & { distance: number | null })[]>`
       SELECT *, ${distance} AS distance FROM resources WHERE ${where}
-      ORDER BY ${rank}, ${sqlClient.unsafe(sortField)} ${sqlClient.unsafe(direction)} NULLS LAST, name ASC, id ASC
+      ORDER BY ${rank}, ${sortColumn} ${sqlClient.unsafe(direction)} NULLS LAST, name ASC, id ASC
       LIMIT ${Math.max(1, Math.min(options.limit || 50, 5000))} OFFSET ${Math.max(0, options.offset || 0)}
     `
     return {

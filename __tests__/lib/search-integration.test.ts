@@ -107,17 +107,23 @@ describe.skipIf(process.env.RUN_SEARCH_INTEGRATION !== '1')(
       expect(count.data).toBe(list.data!.length)
       expect(new Set(map.data!.map((r) => r.id))).toEqual(new Set(list.data!.map((r) => r.id)))
     })
-    it('honors explicit alphabetical sort before name relevance', async () => {
-      const result = await getResources({
-        search: 'housing',
-        sort: { field: 'name', direction: 'asc' },
-        limit: 5000,
-      })
+    it('uses English alphabetical order before paginating or ranking name matches', async () => {
+      const sort = { field: 'name', direction: 'asc' } as const
+      const opts = { search: 'housing', sort }
+      const result = await getResources({ ...opts, limit: 5000 })
       expect(result.error).toBeNull()
-      const expected = await sql<
-        { id: string }[]
-      >`SELECT id FROM resources WHERE id = ANY(${result.data!.map((r) => r.id)}::uuid[]) ORDER BY name ASC,id ASC`
-      expect(result.data!.map((r) => r.id)).toEqual(expected.map((r) => r.id))
+      const names = result.data!.map((resource) => resource.name)
+      expect(names.length).toBeGreaterThan(20)
+      const collator = new Intl.Collator('en-US', { sensitivity: 'base' })
+      const outOfOrder = names.flatMap((name, index) =>
+        index > 0 && collator.compare(names[index - 1], name) > 0 ? [[names[index - 1], name]] : []
+      )
+      expect(outOfOrder).toEqual([])
+      const secondPage = await getResources({ ...opts, limit: 20, offset: 20 })
+      expect(secondPage.error).toBeNull()
+      expect(secondPage.data!.map((resource) => resource.id)).toEqual(
+        result.data!.slice(20, 40).map((resource) => resource.id)
+      )
     })
     it('does not broaden a zero-match search and keeps exact organizations first', async () => {
       const empty = await getResources({ ...dallas, search: 'nonexistent-organization-983127' })
