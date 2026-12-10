@@ -170,7 +170,9 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
       value={{
         favoriteIds,
         isFavorited,
-        isLoading,
+        // Until the session is known, a save could go to the device for a signed-in visitor
+        // (found by journey J9), so report loading and let the save button wait.
+        isLoading: isLoading || status === 'loading',
         toggleFavorite,
         savedResources,
         removeDeviceFavorite,
