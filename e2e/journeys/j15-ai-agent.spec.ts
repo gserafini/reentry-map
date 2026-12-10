@@ -962,3 +962,24 @@ test(
     })
   }
 )
+
+// Anonymous usage counts (F039): the tap endpoint takes only agreed names. This suite runs from our
+// own server, which is never counted, so these requests add nothing to the counts.
+test(
+  'J15 usage tap endpoint accepts only agreed tap names',
+  TAG,
+  async ({ request, journey: j }) => {
+    const ok = await request.post('/api/usage', { data: { name: 'call' } })
+    j.check('an agreed tap ("call") answers 204', ok.status() === 204, {
+      expected: 204,
+      actual: ok.status(),
+      url: '/api/usage',
+    })
+    const bad = await request.post('/api/usage', { data: { name: 'typed words' } })
+    j.check('any other name is refused with 400', bad.status() === 400, {
+      expected: 400,
+      actual: bad.status(),
+      url: '/api/usage',
+    })
+  }
+)
