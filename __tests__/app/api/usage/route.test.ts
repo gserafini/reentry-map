@@ -36,6 +36,9 @@ describe('POST /api/usage (named taps, F039)', () => {
   it('counts an agreed tap against the route of the page it came from', async () => {
     const res = await POST(tap({ name: 'call' }))
     expect(res.status).toBe(204)
+    // Umami's reply carries a cache token that also works as a share token (GHSA-3xx8-742v-m4mq):
+    // the browser must get an empty answer, never Umami's.
+    expect(await res.text()).toBe('')
     expect(mocks.send).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ name: 'call', route: '/ca/[city]/[listing]', ip: '203.0.113.9' })

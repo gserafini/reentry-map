@@ -214,7 +214,10 @@ export async function buildSend(config: UsageConfig, hit: UsageHit) {
   }
 }
 
-/** Fire one count; any failure is swallowed (a lost count never breaks a page). */
+/**
+ * Fire one count; any failure is swallowed (a lost count never breaks a page). Umami's reply is
+ * never read or passed on: its cache token also works as a share token (GHSA-3xx8-742v-m4mq).
+ */
 export async function sendUsage(config: UsageConfig, hit: UsageHit): Promise<void> {
   try {
     const req = await buildSend(config, hit)
