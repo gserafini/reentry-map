@@ -20,6 +20,12 @@ describe('reviewable local deployments', () => {
     expect(cmd).toContain('npm ci')
     expect(cmd).toContain('pm2 restart')
   })
+  it('clears stale development-server types before building, so a deleted route never fails the build', () => {
+    const cmd = buildDeployCommand(target, { local: true, revision: 'a'.repeat(40) })
+    expect(cmd).toContain('rm -rf .next/dev &&')
+    expect(cmd.indexOf('rm -rf .next/dev')).toBeLessThan(cmd.indexOf('npm run build'))
+    expect(buildDeployCommand(target)).toContain('rm -rf .next/dev &&')
+  })
   it('requires a full commit id for local deployment', () => {
     expect(() => buildDeployCommand(target, { local: true })).toThrow(/revision/)
     expect(() =>

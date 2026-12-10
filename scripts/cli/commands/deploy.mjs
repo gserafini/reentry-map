@@ -21,9 +21,9 @@ deploy - Deployment, logs, and status
 
 Subcommands:
   production               Deploy to production
-                           Runs: git pull --ff-only, npm ci, npm run build, pm2 restart --update-env
+                           Runs: git pull --ff-only, npm ci, rm -rf .next/dev, npm run build, pm2 restart --update-env
   staging                  Deploy to staging
-                           Runs: git pull --ff-only, npm ci, npm run build, pm2 restart --update-env
+                           Runs: git pull --ff-only, npm ci, rm -rf .next/dev, npm run build, pm2 restart --update-env
 
   --local --revision SHA  Build an exact committed local revision (no GitHub pull)
   --skip-journeys "why"   Production only: deploy without a passing visitor-journey run
@@ -139,7 +139,9 @@ export function buildDeployCommand(target, { local = false, revision } = {}) {
   const sync = local
     ? `test "$(git rev-parse HEAD)" = ${shellQuote(revision)} || { echo 'Deployment refused: local HEAD differs from --revision.' >&2; exit 1; }`
     : `git pull --ff-only origin ${shellQuote(target.branch)}`
-  return `cd ${shellQuote(target.cwd)} && { ${clean}; } && { ${sync}; } && npm ci && npm run build && pm2 restart ${shellQuote(target.appName)} --update-env`
+  // .next/dev holds a development server's generated route types, which tsconfig includes; a
+  // stale copy names deleted routes and fails the production type check (2026-12-09).
+  return `cd ${shellQuote(target.cwd)} && { ${clean}; } && { ${sync}; } && npm ci && rm -rf .next/dev && npm run build && pm2 restart ${shellQuote(target.appName)} --update-env`
 }
 
 export const JOURNEY_RECEIPTS = '/home/reentrymap/journey-runs/receipts'
